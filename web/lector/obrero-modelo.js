@@ -25,7 +25,7 @@ function abrir(buf) {
 }
 const cargar = async (nombre, buf) => {
   if (sesiones[nombre]) return;
-  sesiones[nombre] = await ort.InferenceSession.create(abrir(buf), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  sesiones[nombre] = await ort.InferenceSession.create(abrir(buf), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false });
 };
 const maximo = (d, desde, n) => { let m = desde; for (let i = desde + 1; i < desde + n; i++) if (d[i] > d[m]) m = i; return m - desde; };
 
@@ -38,10 +38,16 @@ async function segnet({ input }) {
   return [{ data: out, dims: [320, 320] }];
 }
 
-async function pentagrama({ input }) {
+// Un pentagrama se lee en dos pasos: primero se mira la imagen y después se dicta símbolo por símbolo.
+// Van separados para no tener las dos redes en memoria a la vez (en el celular importa).
+async function mirar({ input }) {
   const g = input.data, x = new Float32Array(g.length);
   for (let i = 0; i < x.length; i++) x[i] = (g[i] / 255 - 0.7931) / 0.1738;
-  const ctx = (await sesiones.encoder.run({ input: new ort.Tensor('float32', x, [1, 1, 256, 1280]) })).output;
+  const r = (await sesiones.encoder.run({ input: new ort.Tensor('float32', x, [1, 1, 256, 1280]) })).output;
+  return [{ data: r.data.slice(), dims: [...r.dims] }];
+}
+async function dictar({ input }) {
+  const ctx = new ort.Tensor('float32', input.data, input.dims);
   const corto = new ort.Tensor('float32', ctx.data.slice(0, 512), [1, 1, 512]);
   const uno = v => new ort.Tensor('int64', BigInt64Array.of(BigInt(v)), [1, 1]);
   let f = [1, 0, 0, 0, 0];
@@ -79,7 +85,7 @@ onmessage = async ({ data: m }) => {
   try {
     if (m.tipo === 'cargar') { if (m.letras) letras = m.letras; await cargar(m.nombre, m.buf); return postMessage({ id: m.id, ok: 1 }); }
     if (m.tipo === 'soltar') { for (const n of m.nombres) if (sesiones[n]) { await sesiones[n].release(); delete sesiones[n]; } return postMessage({ id: m.id, ok: 1 }); }
-    const r = m.modelo === 'segnet' ? await segnet(m.entradas) : m.modelo === 'pentagrama' ? await pentagrama(m.entradas) : m.modelo === 'texto' ? await texto(m.entradas) : await otro(m.modelo, m.entradas);
+    const r = m.modelo === 'segnet' ? await segnet(m.entradas) : m.modelo === 'encoder' ? await mirar(m.entradas) : m.modelo === 'decoder' ? await dictar(m.entradas) : m.modelo === 'texto' ? await texto(m.entradas) : await otro(m.modelo, m.entradas);
     postMessage({ id: m.id, ok: 1, r }, r.map(a => a.data.buffer));
   } catch (e) { postMessage({ id: m.id, error: String(e && e.message || e) }); }
 };

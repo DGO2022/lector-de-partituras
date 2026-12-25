@@ -1,6 +1,6 @@
 // Lee una foto de partitura sin salir del navegador: reparte el trabajo entre Python (homr)
 // y varios obreros que corren los modelos.
-const base = new URL('.', import.meta.url);
+const base = new URL('.', import.meta.url), GRANDES = ['segnet', 'encoder', 'decoder'];
 
 class Obrero {
   constructor(archivo) {
@@ -13,12 +13,15 @@ class Obrero {
 }
 
 export class Lector {
-  constructor({ aviso = () => {} } = {}) { this.aviso = aviso; this.bytes = {}; this.manifiesto = null; }
+  constructor({ aviso = () => {}, obreros = Lector.obreros() } = {}) { this.aviso = aviso; this.cuantos = obreros; this.bytes = {}; this.manifiesto = null; }
 
-  // Cuántos obreros aguanta el aparato: cada uno ocupa unos 350 MB
+  // Cuántos obreros aguanta el aparato: cada uno ocupa unos 300 MB
   static obreros() {
-    const n = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 4 : 8);
-    return Math.max(1, Math.min(n - 1, mem >= 8 ? 4 : mem >= 4 ? 2 : 1));
+    const n = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4, ua = navigator.userAgent;
+    const ios = /iPhone|iPad/.test(ua) || /Mac/.test(ua) && navigator.maxTouchPoints > 1;
+    if (ios) return 1;
+    if (/Android|Mobile/i.test(ua)) return mem >= 8 && n >= 8 ? 2 : 1;
+    return Math.max(1, Math.min(n - 1, mem >= 8 || !navigator.deviceMemory ? 4 : 2));
   }
 
   async bajar(ruta, sumar) {
@@ -45,23 +48,35 @@ export class Lector {
     }));
     this.aviso({ fase: 'armar' });
     await pyListo;
-    this.grupo = Array.from({ length: Lector.obreros() }, () => { const o = new Obrero('obrero-modelo.js'); o.tiene = new Set(); return o; });
+    this.grupo = Array.from({ length: this.cuantos }, () => { const o = new Obrero('obrero-modelo.js'); o.tiene = new Set(); return o; });
   }
 
-  async _asegurar(o, modelos) {
-    for (const n of modelos) if (!o.tiene.has(n)) { const buf = await this.bytes[n].arrayBuffer(); await o.pedir({ tipo: 'cargar', nombre: n, buf, letras: n === 'texto' ? this.manifiesto.alfabeto.map(a => a[0]) : null }, [buf]); o.tiene.add(n); }
+  // Deja en el obrero solo la red que toca (las tres grandes no caben juntas en un celular)
+  async _asegurar(o, n) {
+    if (o.tiene.has(n)) return;
+    const sobran = GRANDES.includes(n) ? GRANDES.filter(x => o.tiene.has(x)) : [];
+    if (sobran.length) { await o.pedir({ tipo: 'soltar', nombres: sobran }); for (const x of sobran) o.tiene.delete(x); }
+    const buf = await this.bytes[n].arrayBuffer();
+    await o.pedir({ tipo: 'cargar', nombre: n, buf, letras: n === 'texto' ? this.manifiesto.alfabeto.map(a => a[0]) : null }, [buf]); o.tiene.add(n);
   }
-  async ejecutar(pedidos, avance) {
-    const cola = [...pedidos], res = []; let hechos = 0;
+  async _tanda(tareas, avance) { // tareas: [{ clave, modelo, entradas }]
+    const cola = [...tareas], res = []; let hechas = 0;
     await Promise.all(this.grupo.slice(0, cola.length).map(async o => {
       for (let p; (p = cola.shift());) {
-        const usa = p.modelo === 'pentagrama' ? ['encoder', 'decoder'] : [p.modelo];
-        if (p.modelo === 'pentagrama' && o.tiene.has('segnet')) { await o.pedir({ tipo: 'soltar', nombres: ['segnet'] }); o.tiene.delete('segnet'); }
-        await this._asegurar(o, usa);
+        await this._asegurar(o, p.modelo);
         res.push({ clave: p.clave, r: await o.pedir({ tipo: 'correr', modelo: p.modelo, entradas: p.entradas }) });
-        avance(++hechos, pedidos.length);
+        avance(++hechas, tareas.length);
       }
     }));
+    return res;
+  }
+  async ejecutar(pedidos, avance) {
+    const pent = pedidos.filter(p => p.modelo === 'pentagrama'), otros = pedidos.filter(p => p.modelo !== 'pentagrama');
+    const res = await this._tanda(otros, avance);
+    if (pent.length) {
+      const n = pent.length, vistos = await this._tanda(pent.map(p => ({ ...p, modelo: 'encoder' })), a => avance(a * 0.25, n));
+      res.push(...await this._tanda(vistos.map(v => ({ clave: v.clave, modelo: 'decoder', entradas: { input: v.r[0] } })), a => avance(n * 0.25 + a * 0.75, n)));
+    }
     return res;
   }
 
@@ -72,7 +87,7 @@ export class Lector {
     let r = await this.py.pedir({ tipo: 'foto', foto: await foto.arrayBuffer(), compases }), derecha = r.foto;
     while (!r.xml && !r.error) {
       const que = r.pedidos.some(p => p.modelo === 'segnet') ? 'pagina' : r.pedidos.some(p => p.modelo === 'pentagrama') ? 'notas' : 'detalles';
-      const listos = await this.ejecutar(r.pedidos, (a, b) => this.aviso({ fase: que === 'detalles' && this.yaNotas ? 'notas' : que, parte: a / b, ...(que === 'notas' ? { a, b } : {}) }));
+      const listos = await this.ejecutar(r.pedidos, (a, b) => this.aviso({ fase: que === 'detalles' && this.yaNotas ? 'notas' : que, parte: a / b, ...(que === 'notas' ? { a: Math.floor(a), b } : {}) }));
       this.yaNotas = que === 'notas' || this.yaNotas;
       r = await this.py.pedir({ tipo: 'listos', que: 'avanzar', listos });
     }

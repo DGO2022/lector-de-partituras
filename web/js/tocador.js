@@ -10,7 +10,10 @@ export class Tocador {
     this.ctx ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     return this._listo ??= (async () => {
-      await this.ctx.audioWorklet.addModule(new URL('vendor/spessasynth/spessasynth_processor.min.js', base).href);
+      const proc = new URL('vendor/spessasynth/spessasynth_processor.min.js', base).href;
+      try { await this.ctx.audioWorklet.addModule(proc); } catch { // algunos visores solo aceptan el código como blob
+        await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([await (await fetch(proc)).text()], { type: 'text/javascript' })));
+      }
       this.syn = new WorkletSynthesizer(this.ctx);
       const tope = this.ctx.createDynamicsCompressor(); tope.threshold.value = -12; tope.ratio.value = 5;
       this.fuera = this.ctx.createGain(); const sube = this.ctx.createGain(); sube.gain.value = 5; this.syn.connect(this.fuera); this.fuera.connect(sube).connect(tope); tope.connect(this.ctx.destination);

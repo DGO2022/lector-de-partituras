@@ -334,8 +334,9 @@ def _acercar(simbolos, staff, a_foto):
             for j in range(m - 1, -1, -1):
                 D[i, j] = min(D[i + 1, j + 1] + costo(i, j), D[i + 1, j] + 4.0, D[i, j + 1] + 2.0)
         i = j = 0
+        iguales = n == m and sum(len(g) != len(r) for g, r in zip(grupos, racimos)) <= n // 8
         while i < n and j < m:
-            if D[i, j] == D[i + 1, j + 1] + costo(i, j):
+            if iguales or D[i, j] == D[i + 1, j + 1] + costo(i, j):
                 g = sorted(grupos[i], key=lambda s: _semitono(s.pitch))
                 r = sorted(racimos[j], key=lambda c: -c[1])
                 for k, s in enumerate(g):
