@@ -52,14 +52,15 @@ function pintarPrevias() {
 function error(t) { $('fase').textContent = 'No se pudo leer'; let a = $('error'); if (!a) { a = document.createElement('p'); a.id = 'error'; a.className = 'aviso'; a.setAttribute('role', 'alert'); $('p-inicio').prepend(a); a.style.margin = '12px clamp(16px,5vw,80px)'; } a.textContent = t; a.hidden = false; pantalla('inicio'); }
 
 // ---------- leer ----------
-let pag = 0, pags = 1;
+let pag = 0, pags = 1, bloqueo = null;
+const soltarPantalla = () => { bloqueo?.release?.().catch(() => {}); bloqueo = null; };
 function avance(a) {
   const t = { bajar: ['Bajando el lector', a.total && `${Math.round(a.van / 1e6)} de ${Math.round(a.total / 1e6)} MB. Solo pasa la primera vez.`, a.van / a.total], armar: ['Preparando el lector', 'Unos segundos más.', null], pagina: ['Buscando los pentagramas', 'Separo las líneas, las notas y las claves.', a.parte * 0.4], detalles: ['Ordenando la página', 'Veo qué pentagramas suenan juntos.', 0.45], notas: ['Leyendo las notas', a.b ? `Pentagrama ${Math.min(a.a + 1, a.b)} de ${a.b}. Suele tardar cerca de un minuto por página; en el celular, más.` : '', 0.45 + 0.5 * a.parte], textos: ['Leyendo los instrumentos', 'Busco nombres como “Violín” o “Piano”.', 0.97] }[a.fase];
   if (!t) return; $('fase').textContent = t[0] + (pags > 1 && a.fase !== 'bajar' && a.fase !== 'armar' ? ` (página ${pag + 1} de ${pags})` : ''); $('detalle').textContent = t[1] || '';
   if (t[2] === null) $('barra').removeAttribute('value'); else $('barra').value = t[2];
 }
 async function leer() {
-  const mio = ++turno; pantalla('leyendo'); $('error')?.setAttribute('hidden', ''); pags = previas.length; let bloqueo; try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
+  const mio = ++turno; pantalla('leyendo'); $('error')?.setAttribute('hidden', ''); pags = previas.length; try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
   lector ??= new Lector({ aviso: avance }); const res = [], fotos = []; let tiempos = null;
   try {
     for (pag = 0; pag < pags; pag++) {
@@ -69,9 +70,9 @@ async function leer() {
     }
     await abrir({ xml: null, res, fotos });
   } catch (e) {
-    if (mio !== turno) return; console.error(e); lector = e.codigo ? lector : null;
+    if (mio !== turno) return; console.error(e); if (!e.codigo) { lector?.cerrar(); lector = null; }
     error(e.codigo === 'sin_pentagramas' ? 'No encontré pentagramas en la foto. Prueba más de cerca, de frente y con buena luz.' : /memory|alloc|OOM/i.test(e.message) ? 'A tu dispositivo le faltó memoria. Cierra otras pestañas o prueba en una computadora.' : 'Algo falló al leer. Revisa tu conexión y vuelve a intentar.');
-  } finally { bloqueo?.release?.().catch(() => {}); }
+  } finally { if (mio === turno) soltarPantalla(); }
 }
 
 // ---------- instrumentos ----------
@@ -113,6 +114,7 @@ async function cambioFilas(dibujar = true) {
 // ---------- abrir una partitura leída ----------
 async function abrir({ xml, res, fotos, filas, bpm, titulo, origen }) {
   E.part = xml ? new Partitura(xml) : Partitura.unir(res.map(r => r.xml)); E.fotos = fotos; E.elegida = null; toca.pausar(); toca.pos = 0;
+  E.sueltos = !!res?.some(r => r.sueltos);
   if (filas) { E.filas = filas; E.origen = origen || ''; } else armarFilas(res[0].textos?.nombres);
   const arriba = res?.[0].textos?.arriba || [], c = E.part.compilar(), te = tempoDe(arriba);
   E.titulo = titulo ?? tituloDe(arriba); E.bpm = bpm || Math.round((te?.bpm || 90) * (c.compuesto && te?.de === 'número' ? 1.5 : 1));
@@ -125,7 +127,7 @@ function compilar() {
   E.comp.eventos = E.comp.eventos.filter(e => e.pista >= 0); E.porInicio = E.comp.eventos; E.lugares = E.part.lugares();
   pistas(); toca.cargar(E.comp); toca.pos = Math.min(toca.pos, E.comp.total);
   const d = new Set(E.comp.dudosos.map(x => x.compas)).size, a = $('aviso');
-  a.hidden = !d && !E.part.distintas; a.textContent = E.part.distintas ? 'Las páginas no tienen la misma cantidad de partes; revisa que sean de la misma obra.' : d === 1 ? 'Hay un compás en amarillo que no cuadra. Toca una nota para corregirla.' : `Hay ${d} compases en amarillo que no cuadran. Ahí puede haber errores: toca una nota para corregirla.`;
+  a.hidden = !d && !E.part.distintas && !E.sueltos; a.textContent = E.sueltos ? 'No pude juntar los pentagramas que suenan a la vez, así que suenan uno tras otro. Prueba con una foto más nítida y de frente.' : E.part.distintas ? 'Las páginas no tienen la misma cantidad de partes; revisa que sean de la misma obra.' : d === 1 ? 'Hay un compás en amarillo que no cuadra. Toca una nota para corregirla.' : `Hay ${d} compases en amarillo que no cuadran. Ahí puede haber errores: toca una nota para corregirla.`;
   reloj();
 }
 
@@ -216,7 +218,7 @@ async function descargar() {
 
 // ---------- botones ----------
 $('archivo').onchange = e => { elegir(e.target.files); e.target.value = ''; };
-$('leer').onclick = leer; $('cancelar').onclick = () => pantalla('inicio'); $('parar').onclick = () => { turno++; pantalla('inicio'); lector?.cerrar(); lector = null; };
+$('leer').onclick = leer; $('cancelar').onclick = () => pantalla('inicio'); $('parar').onclick = () => { turno++; soltarPantalla(); pantalla('inicio'); lector?.cerrar(); lector = null; };
 $('inicio').onclick = $('otra').onclick = () => { pantalla('inicio'); $('seguir').hidden = !E.part; };
 $('guardar').title = 'Guarda un archivo MusicXML, que se abre en MuseScore y otros programas'; $('guardar').onclick = descargar;
 $('seguir').onclick = async () => { if (E.part) { pantalla('tocar'); cuadro(true); return; } const u = await ultima(); if (u) abrir(u); };

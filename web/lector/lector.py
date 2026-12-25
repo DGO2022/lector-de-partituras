@@ -216,7 +216,9 @@ class Lectura:
         if pedidos:
             return None
         xml = generate_xml(XmlGeneratorArguments(False, None, None), voces, "", self.compases)
-        return {"xml": ET.tostring(xml, encoding="unicode"), "compases": json.dumps(last_time_signatures(xml)), "sistemas": self._sistemas()}
+        return {"xml": ET.tostring(xml, encoding="unicode"), "compases": json.dumps(last_time_signatures(xml)), "sistemas": self._sistemas(),
+                # si los sistemas no se parecen entre sí, homr lee los pentagramas uno tras otro
+                "sueltos": len(voces) == 1 and max(len(f.staffs) for f in self.grupos) > 1}
 
     def _sistemas(self):
         """Dónde está cada pentagrama en la foto (para pintarlo y para leer los nombres)."""

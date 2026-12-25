@@ -83,7 +83,7 @@ export class Lector {
       t = await this.py.pedir({ tipo: 'textos' });
       while (!t.nombres) t = await this.py.pedir({ tipo: 'listos', que: 'avanzar_textos', listos: await this.ejecutar(t.pedidos, () => {}) });
     } catch (e) { console.warn('textos', e); t = null; } // sin nombres también se puede tocar
-    return { xml: r.xml, sistemas: r.sistemas, textos: t, tiempos: JSON.parse(r.compases), foto: derecha ? new Blob([derecha], { type: 'image/jpeg' }) : null };
+    return { xml: r.xml, sueltos: r.sueltos, sistemas: r.sistemas, textos: t, tiempos: JSON.parse(r.compases), foto: derecha ? new Blob([derecha], { type: 'image/jpeg' }) : null };
   }
   cerrar() { this.py?.cerrar(); this.grupo?.forEach(o => o.cerrar()); this.listo = null; }
 }
