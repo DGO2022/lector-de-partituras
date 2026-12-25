@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lector de partituras</title>
+<meta name="claude:search" content="Página que lee la foto de una partitura y la toca. Se sube una imagen, la página reconoce las notas y los instrumentos escritos, y las reproduce con el sonido de cada instrumento. Permite cambiar instrumentos, volumen, velocidad y corregir notas. Todo ocurre dentro del navegador.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="barra">
+  <button id="inicio" class="marca" type="button"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 7h22M3 12h22M3 17h22M3 22h22" class="l"/><ellipse cx="11" cy="19.5" rx="4.2" ry="3.1" transform="rotate(-20 11 19.5)"/><path d="M15 18V4" class="p"/></svg>Lector de partituras</button>
+  <nav id="acciones" hidden>
+    <button id="otra" type="button">Leer otra</button>
+    <button id="guardar" type="button">Guardar</button>
+  </nav>
+</header>
+
+<main>
+  <section id="p-inicio">
+    <div class="portada">
+      <div class="dice">
+        <h1>Sube una partitura y escúchala</h1>
+        <p>Toma una foto o elige una imagen. La página lee las notas, reconoce los instrumentos escritos y la toca.</p>
+        <div class="botones">
+          <label class="grande"><input id="archivo" type="file" accept="image/*" multiple>Elegir imagen</label>
+          <button id="ejemplo" type="button" class="linea">Escuchar un ejemplo</button>
+        </div>
+        <button id="seguir" type="button" class="enlace" hidden>Volver a la última partitura</button>
+      </div>
+      <svg id="adorno" viewBox="0 0 640 300" aria-hidden="true"></svg>
+    </div>
+    <div class="consejos">
+      <div><h2>Para que lea bien</h2><p>Foto de frente, con luz pareja y la hoja completa. Una página por foto; si son varias, elígelas juntas y en orden.</p></div>
+      <div><h2>Qué no lee</h2><p>Partituras escritas a mano, tablaturas ni batería. En fotos muy movidas u oscuras se equivoca más.</p></div>
+      <div><h2>Tu foto no sale de aquí</h2><p>Se lee dentro de tu navegador. La primera vez baja unos 130 MB; usa Wi‑Fi. Después ya queda guardado.</p></div>
+    </div>
+  </section>
+
+  <section id="p-previa" hidden>
+    <h1>¿Se ve derecha y completa?</h1>
+    <div id="miniaturas"></div>
+    <div class="botones"><button id="leer" type="button" class="grande">Leer partitura</button><button id="cancelar" type="button" class="linea">Elegir otra</button></div>
+  </section>
+
+  <section id="p-leyendo" hidden aria-live="polite">
+    <div class="lamina"><img id="foto-leyendo" alt="Tu partitura"><i></i></div>
+    <div class="avance"><h1 id="fase">Preparando el lector</h1><p id="detalle"></p><progress id="barra" max="1"></progress><button id="parar" type="button" class="enlace">Cancelar</button></div>
+  </section>
+
+  <section id="p-tocar" hidden>
+    <div class="hoja-y-panel">
+      <div class="hoja">
+        <div class="cabeza">
+          <input id="titulo" aria-label="Título" autocomplete="off" spellcheck="false">
+          <div class="vistas" role="tablist"><button id="v-notas" role="tab" aria-selected="true" type="button">Lo que leí</button><button id="v-foto" role="tab" aria-selected="false" type="button">Tu foto</button></div>
+        </div>
+        <p id="aviso" class="aviso" hidden></p>
+        <div id="partitura" class="papel"></div>
+        <div id="fotos" class="papel" hidden></div>
+      </div>
+      <aside id="panel">
+        <h2>Instrumentos</h2>
+        <p id="origen" class="nota"></p>
+        <div id="filas"></div>
+        <h2>Opciones</h2>
+        <label class="casilla"><input id="repetir" type="checkbox" checked>Hacer las repeticiones</label>
+        <label class="casilla"><input id="metronomo" type="checkbox">Metrónomo</label>
+        <details class="creditos"><summary>Créditos y licencias</summary><p>Lectura de notas: uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0; modelos CC BY-SA 4.0, comprimidos a 8 bits. Textos: PP-OCR y RapidOCR (Apache 2.0). Dibujo: Verovio (LGPL 3.0). Sonidos: FluidR3Mono GM (MIT), Frank Wen y Michael Cowgill. Sintetizador: SpessaSynth (Apache 2.0). También: Pyodide (MPL 2.0), ONNX Runtime (MIT), OpenCV (Apache 2.0), NumPy (BSD) y Pillow (MIT-CMU).</p></details>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div id="editor" hidden role="toolbar" aria-label="Corregir nota">
+  <div class="cual"><strong id="e-que"></strong><button id="e-cerrar" type="button" aria-label="Cerrar">✕</button></div>
+  <div class="grupo"><button data-e="sube" type="button" aria-label="Subir un tono">▲ Subir</button><button data-e="baja" type="button" aria-label="Bajar un tono">▼ Bajar</button></div>
+  <div class="grupo"><button data-e="-1" type="button" aria-label="Bemol">♭</button><button data-e="0" type="button" aria-label="Natural">♮</button><button data-e="1" type="button" aria-label="Sostenido">♯</button></div>
+  <div class="grupo figuras" id="figuras"></div>
+  <div class="grupo"><button data-e="mas" type="button">+ Nota</button><button data-e="borrar" type="button">Borrar</button><button data-e="deshacer" type="button">Deshacer</button></div>
+</div>
+
+<footer id="transporte" hidden>
+  <button id="tocar" type="button" aria-label="Tocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pausa" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+  <div class="linea-tiempo"><input id="tiempo" type="range" min="0" max="1000" value="0" step="1" aria-label="Posición"><div class="cifras"><span id="t-compas">Compás 1</span><span id="t-resto"></span></div></div>
+  <div class="tempo"><button id="t-menos" type="button" aria-label="Más lento">−</button><label><input id="bpm" type="number" inputmode="numeric" min="20" max="300" value="90" aria-label="Velocidad en negras por minuto"><span id="bpm-nota">♩ por minuto</span></label><button id="t-mas" type="button" aria-label="Más rápido">+</button></div>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
