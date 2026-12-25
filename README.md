@@ -36,6 +36,7 @@ tablatura ni batería. Lo que falle se corrige tocando la nota.
 3. `docs/js/partitura.js` guarda la partitura (MusicXML), arma repeticiones y ligaduras, marca los
    compases que no cuadran y permite corregir.
 4. `docs/js/tocador.js` toca con SpessaSynth; hay un archivo de sonido por instrumento en `docs/sonidos`.
+   `docs/js/reloj-audio.js` pone al sintetizador en hora con el metrónomo.
 5. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
 
 ## Rehacer los archivos pesados

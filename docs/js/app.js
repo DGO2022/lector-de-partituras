@@ -117,12 +117,15 @@ async function abrir({ xml, res, fotos, filas, bpm, titulo, origen }) {
   E.sueltos = !!res?.some(r => r.sueltos);
   if (filas) { E.filas = filas; E.origen = origen || ''; } else armarFilas(res[0].textos?.nombres);
   const arriba = res?.[0].textos?.arriba || [], c = E.part.compilar(), te = tempoDe(arriba);
-  E.titulo = titulo ?? tituloDe(arriba); E.bpm = bpm || Math.round((te?.bpm || 90) * (c.compuesto && te?.de === 'número' ? 1.5 : 1));
-  $('titulo').value = E.titulo; $('titulo').placeholder = 'Ponle un título'; $('bpm').value = E.bpm; toca.velocidad(E.bpm, 1);
+  E.titulo = titulo ?? tituloDe(arriba); E.bpm = bpm || (te?.bpm || 90) * (te?.de === 'número' && !(c.pulso === 2 && te.bpm >= 120) ? c.pulso : 1);
+  $('titulo').value = E.titulo; $('titulo').placeholder = 'Ponle un título'; toca.velocidad(E.bpm, 1);
   pantalla('tocar'); pintarFilas(); compilar(); vista('notas'); pintarFotos(); await pintarNotas(); guardarLocal();
 }
+// La velocidad se muestra en golpes del metrónomo: negras en 4/4, negras con puntillo en 6/8, blancas en 2/2
+const GOLPE = { 0.5: ['♪', 'corcheas'], 1: ['♩', 'negras'], 1.5: ['♩.', 'negras con puntillo'], 2: ['', 'blancas'] };
+function verBpm() { const u = E.comp?.pulso || 1, [d, n] = GOLPE[u] || ['', 'golpes']; $('bpm').value = Math.round(E.bpm / u); $('bpm-nota').textContent = (d || n) + ' por minuto'; $('bpm').setAttribute('aria-label', `Velocidad en ${n} por minuto`); }
 function compilar() {
-  E.comp = E.part.compilar({ repetir: $('repetir').checked });
+  E.comp = E.part.compilar({ repetir: $('repetir').checked }); verBpm();
   for (const e of E.comp.eventos) e.pista = E.filas.findIndex(f => f.parte === e.parte && f.pents.includes(e.pent));
   E.comp.eventos = E.comp.eventos.filter(e => e.pista >= 0); E.porInicio = E.comp.eventos; E.lugares = E.part.lugares();
   pistas(); toca.cargar(E.comp); toca.pos = Math.min(toca.pos, E.comp.total);
@@ -229,8 +232,8 @@ $('ejemplo').onclick = async () => { const r = await (await fetch(new URL('ejemp
 $('v-notas').onclick = () => vista('notas'); $('v-foto').onclick = () => vista('foto'); $('a-instrumentos').onclick = () => $('panel').scrollIntoView({ block: 'start' }); $('tocar').onclick = play;
 $('titulo').oninput = e => { E.titulo = e.target.value; guardarLocal(); };
 $('tiempo').onpointerdown = () => { arrastra = true; }; $('tiempo').oninput = e => { if (!E.comp) return; const q = e.target.value / 1000 * E.comp.total; toca.ir(q); cuadro(true); }; $('tiempo').onchange = $('tiempo').onpointerup = () => { arrastra = false; };
-const ponerBpm = v => { E.bpm = Math.max(20, Math.min(300, Math.round(v) || 90)); $('bpm').value = E.bpm; toca.velocidad(E.bpm, 1); reloj(); guardarLocal(); };
-$('bpm').onchange = e => ponerBpm(+e.target.value); $('t-menos').onclick = () => ponerBpm(E.bpm - 5); $('t-mas').onclick = () => ponerBpm(E.bpm + 5);
+const ponerBpm = v => { const u = E.comp?.pulso || 1; E.bpm = Math.max(20, Math.min(300, Math.round(v) || 90)) * u; verBpm(); toca.velocidad(E.bpm, 1); reloj(); guardarLocal(); };
+$('bpm').onchange = e => ponerBpm(+e.target.value); $('t-menos').onclick = () => ponerBpm(+$('bpm').value - 5); $('t-mas').onclick = () => ponerBpm(+$('bpm').value + 5);
 $('repetir').onchange = () => { const s = toca.sonando; if (s) toca.pausar(); toca.pos = 0; compilar(); cuadro(true); if (s) play(); }; $('metronomo').onchange = e => { toca.click = e.target.checked; };
 $('partitura').onclick = e => { const n = e.target.closest('g.note, g.rest, g.mRest'); if (n && E.part.nota(n.id)) return elegirNota(n.id); const r = e.target.closest('g.measure')?.querySelector('rect.toque'); if (r) { cerrarEditor(); const c = E.comp.compases.find(x => x.i === +r.dataset.c); if (c) { toca.ir(c.t); cuadro(true); } } };
 $('editor').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'e-cerrar') return cerrarEditor(); corregir(b.dataset.e || b.dataset.f); };

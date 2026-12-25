@@ -54,17 +54,17 @@ export class Partitura {
   // Convierte el documento en compases y notas con su momento (en negras)
   compilar({ repetir = true } = {}) {
     const n = Math.max(0, ...this.partes.map(p => p.children.length));
-    const comp = Array.from({ length: n }, () => ({ largo: 0, notas: [], fines: [], nominal: 4 }));
-    let compuesto = false;
+    const comp = Array.from({ length: n }, () => ({ largo: 0, notas: [], fines: [], nominal: 4, pulso: 1, tiempo: 0 }));
+    let tiempos = 0;
     this.partes.forEach((p, ip) => {
-      let div = 1, nominal = 4; const fuerza = { 1: 80, 2: 80 };
+      let div = 1, nominal = 4, pulso = 1, tiempo = 0; const fuerza = { 1: 80, 2: 80 };
       [...p.children].forEach((m, im) => {
         const c = comp[im]; let t = 0, prev = 0, max = 0; const graces = [];
         for (const e of m.children) {
           switch (e.tagName) {
             case 'attributes': {
               if (hijo(e, 'divisions')) div = num(e, 'divisions', 1);
-              const ti = hijo(e, 'time'); if (ti) { const b = num(ti, 'beats', 4), bt = num(ti, 'beat-type', 4); nominal = b * 4 / bt; if (im === 0) compuesto = bt === 8 && b % 3 === 0 && b > 3; }
+              const ti = hijo(e, 'time'); if (ti) { const b = num(ti, 'beats', 4), bt = num(ti, 'beat-type', 4), nn = b * 4 / bt, np = bt >= 8 && b % 3 === 0 && b > 3 ? 12 / bt : 4 / bt; if (ip === 0 && (nn !== nominal || np !== pulso || !tiempo)) tiempo = ++tiempos; nominal = nn; pulso = np; }
               break;
             }
             case 'backup': t -= num(e, 'duration') / div; break;
@@ -92,17 +92,27 @@ export class Partitura {
             }
           }
         }
-        c.nominal = nominal; c.fines.push({ parte: ip, max, vacio: !m.querySelector('note'), nominal });
+        if (ip === 0 || !comp[im].visto) { c.nominal = nominal; c.pulso = pulso; c.tiempo = tiempo; c.visto = true; } c.fines.push({ parte: ip, max, vacio: !m.querySelector('note'), nominal });
       });
       for (let i = p.children.length; i < n; i++) comp[i].fines.push({ parte: ip, max: 0, vacio: true, nominal });
     });
     // Largo de cada compás, y cuáles no cuadran (ahí suele estar el error de lectura)
+    // Si casi ningún compás mide lo que dice el compás leído (4/4) y la mayoría mide otra cosa, se leyó mal el 4/4: vale lo que miden
+    const mide = c => Math.max(0, ...c.fines.filter(x => !x.vacio).map(x => x.max));
+    for (const k of new Set(comp.map(c => c.tiempo))) {
+      const g = comp.filter(c => c.tiempo === k && mide(c)), veces = new Map(); for (const c of g) { const l = Math.round(mide(c) * 8) / 8; veces.set(l, (veces.get(l) || 0) + 1); }
+      const [l, v] = [...veces].sort((a, b) => b[1] - a[1])[0] || [0, 0]; if (g.length < 4 || v < g.length * 0.6 || (veces.get(g[0].nominal) || 0) > g.length * 0.2) continue;
+      for (const c of comp) if (c.tiempo === k) { c.nominal = l; for (const x of c.fines) x.nominal = l; if (Math.abs(l / c.pulso - Math.round(l / c.pulso)) > 0.01) c.pulso = l % 1 ? 0.5 : 1; }
+    }
     const dudosos = [];
     comp.forEach((c, i) => {
       const f = c.fines.filter(x => !x.vacio), max = Math.max(0, ...f.map(x => x.max)), nom = c.nominal, E = 0.02;
       const corto = f.length && f.every(x => x.max < nom - E) && f.every(x => Math.abs(x.max - max) < E);
       const borde = i === 0 || i === n - 1 || c.repFin || c.repIni || comp[i - 1]?.repFin || comp[i + 1]?.finIni;
-      c.largo = corto && (borde || f.length > 1) ? max : Math.max(nom, max) || nom;
+      const deAcuerdo = f.length > 1 && f.every(x => Math.abs(x.max - max) < E);
+      c.largo = corto && borde || deAcuerdo ? max : nom; c.alzar = corto && borde && (i === 0 || !!comp[i - 1].repFin);
+      // Una parte leída con tiempo de más se ajusta al compás: si no, retrasaría a las demás y al metrónomo
+      for (const x of f) if (x.max > c.largo + E) for (const y of c.notas) if (y.parte === x.parte) { y.on *= c.largo / x.max; y.dur *= c.largo / x.max; }
       for (const x of f) if (Math.abs(x.max - nom) > E && !(corto && borde)) dudosos.push({ compas: i, parte: x.parte, sobra: x.max - nom });
     });
     // Orden de los compases con repeticiones y casillas 1 y 2
@@ -121,9 +131,11 @@ export class Partitura {
       i++;
     }
     // Notas en el orden en que suenan; las ligadas de prolongación se juntan en una sola
-    const eventos = [], compases = [], abiertas = new Map(); let T = 0;
+    const eventos = [], compases = [], pulsos = [], abiertas = new Map(); let T = 0;
     for (const k of orden) {
       const c = comp[k]; compases.push({ i: k, t: T, largo: c.largo });
+      // Golpes del metrónomo: arrancan de nuevo en cada compás; en la anacrusa se cuentan desde el final
+      for (let q = c.alzar ? Math.round(c.largo % c.pulso * 48) / 48 % c.pulso : 0; q < c.largo - 0.05; q += c.pulso) pulsos.push({ t: T + q, fuerte: !c.alzar && q === 0 });
       const ad = c.notas.filter(x => x.adorno);
       for (const x of c.notas) {
         const clave = `${x.parte}/${x.pent}/${x.midi}`;
@@ -137,7 +149,7 @@ export class Partitura {
     }
     for (const e of eventos) if (e.dur === undefined) e.dur = Math.max(0.05, e.corta ? e.lleno * e.corta : e.larga ? e.lleno : e.lleno * 0.96);
     eventos.sort((a, b) => a.t - b.t);
-    return { eventos, compases, total: T, dudosos, compuesto, medidas: n };
+    return { eventos, compases, total: T, dudosos, pulsos, pulso: comp[0]?.pulso || 1, medidas: n };
   }
 
   // Dónde está cada nota en la foto: Map id → [página, x, y]

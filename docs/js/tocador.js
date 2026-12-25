@@ -10,13 +10,15 @@ export class Tocador {
     this.ctx ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     return this._listo ??= (async () => {
-      const proc = new URL('vendor/spessasynth/spessasynth_processor.min.js', base).href;
-      try { await this.ctx.audioWorklet.addModule(proc); } catch { // algunos visores solo aceptan el código como blob
-        await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([await (await fetch(proc)).text()], { type: 'text/javascript' })));
+      for (const f of ['js/reloj-audio.js', 'vendor/spessasynth/spessasynth_processor.min.js']) {
+        const u = new URL(f, base).href;
+        try { await this.ctx.audioWorklet.addModule(u); } catch { // algunos visores solo aceptan el código como blob
+          await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([await (await fetch(u)).text()], { type: 'text/javascript' })));
+        }
       }
       this.syn = new WorkletSynthesizer(this.ctx);
       const tope = this.ctx.createDynamicsCompressor(); tope.threshold.value = -12; tope.ratio.value = 5;
-      this.fuera = this.ctx.createGain(); const sube = this.ctx.createGain(); sube.gain.value = 5; this.syn.connect(this.fuera); this.fuera.connect(sube).connect(tope); tope.connect(this.ctx.destination);
+      this.fuera = this.ctx.createGain(); const sube = this.ctx.createGain(); sube.gain.value = 5; this.syn.connect(this.fuera); this.golpes = this.ctx.createGain(); this.golpes.connect(this.fuera); this.fuera.connect(sube).connect(tope); tope.connect(this.ctx.destination);
       await this.syn.isReady;
     })().catch(e => { this._listo = null; throw e; });
   }
@@ -41,16 +43,23 @@ export class Tocador {
     if (!this.syn) return; const haySolo = this.pistas.some(p => p.solo), n = Math.max(1, this.pistas.length);
     this.pistas.forEach((p, i) => this.syn.midiChannels[Tocador.canal(i)].setSystemParameter('gain', p.callada || haySolo && !p.solo ? 0 : p.volumen * p.volumen * 1.6 / Math.sqrt(Math.max(1, n / 2))));
   }
-  cargar({ eventos, total, compases, compuesto }) { this.eventos = eventos; this.total = total; this.compases = compases; this.compuesto = compuesto; if (this.sonando) { this._callar(); this._desde(this.ahora()); } }
+  cargar({ eventos, total, pulsos }) { this.eventos = eventos; this.total = total; this.pulsos = pulsos; if (this.sonando) { this._callar(); this._desde(this.ahora()); } }
 
   get porSeg() { return this.bpm * this.vel / 60; }                 // negras por segundo
-  ahora() { return this.sonando ? Math.min(this.total, Math.max(this.pos, this.pos + (this.ctx.currentTime - this.t0) * this.porSeg)) : this.pos; }
+  // Mientras suena, cada tramo dice en qué momento (t0) va la música por una posición (pos) y a qué velocidad (v) sigue
+  get _tramo() { return this.tramos[this.tramos.length - 1]; }
+  _s(q) { const a = this._tramo; return a.t0 + (q - a.pos) / a.v; }  // a qué hora suena la posición q
+  // Lo que se oye en este momento, contando lo que tarda el aparato en sacar el sonido
+  ahora() {
+    if (!this.sonando) return this.pos;
+    const t = this.ctx.currentTime - Math.min(0.6, this.ctx.outputLatency || this.ctx.baseLatency || 0), a = this.tramos.findLast(x => x.t0 <= t);
+    return a ? Math.min(this.total, a.pos + (t - a.t0) * a.v) : this.tramos[0].pos;
+  }
   _desde(pos) {
-    // tras callar se espera un instante: lo ya programado se apaga antes de volver a sonar
-    const ya = this.ctx.currentTime; this.pos = pos; this.t0 = Math.max(ya + 0.12, (this.mudoHasta || 0) + 0.03); this.sig = 0;
-    this.fuera.gain.cancelScheduledValues(ya); this.fuera.gain.setTargetAtTime(1, Math.max(ya, this.t0 - 0.03), 0.004);
+    const ya = this.ctx.currentTime, t0 = Math.max(ya + 0.1, (this.mudoHasta || 0) + 0.03); this.pos = this.hecho = pos; this.tramos = [{ pos, t0, v: this.porSeg }]; this.sig = this.golpe = 0;
+    this.fuera.gain.cancelScheduledValues(ya); this.fuera.gain.setTargetAtTime(1, Math.max(ya, t0 - 0.03), 0.004);
     while (this.sig < this.eventos.length && this.eventos[this.sig].t < pos - 1e-6) this.sig++;
-    this.golpe = Math.ceil(pos - 1e-6);
+    while (this.golpe < this.pulsos.length && this.pulsos[this.golpe].t < pos - 1e-6) this.golpe++;
   }
   async tocar() {
     await this.encender(); await this.ponerPistas(this.pistas);
@@ -59,21 +68,24 @@ export class Tocador {
   }
   _programar() {
     if (!this.sonando) return;
-    const hasta = this.pos + (this.ctx.currentTime + (document.hidden ? 1.6 : 0.2) - this.t0) * this.porSeg, s = q => this.t0 + (q - this.pos) / this.porSeg;
+    const ya = this.ctx.currentTime, s = q => this._s(q);
+    // Si el aparato se trabó y ya pasó la hora de lo que sigue, todo se corre junto: así no se amontonan las notas ni se despega el metrónomo
+    if (ya > s(this.hecho)) this.tramos.push({ pos: this.hecho, t0: ya + 0.05, v: this.porSeg });
+    const a = this._tramo, hasta = Math.max(this.hecho, a.pos + (ya + (document.hidden ? 1.6 : 0.4) - a.t0) * a.v); this.hecho = hasta;
     for (; this.sig < this.eventos.length && this.eventos[this.sig].t < hasta; this.sig++) {
       const e = this.eventos[this.sig], i = e.pista, p = this.pistas[i]; if (!p) continue;
       const c = Tocador.canal(i), m = e.midi + (p.tr || 0); if (m < 0 || m > 127) continue;
-      const a = Math.max(this.ctx.currentTime, s(e.t)), b = Math.max(a + 0.05, s(e.t + e.dur) - 0.012);
-      this.syn.noteOn(c, m, e.vel, { time: a }); this.syn.noteOff(c, m, { time: b });
+      const ini = Math.max(ya, s(e.t)), fin = Math.max(ini + 0.05, s(e.t + e.dur) - 0.012);
+      this.syn.noteOn(c, m, e.vel, { time: ini }); this.syn.noteOff(c, m, { time: fin });
     }
-    if (this.click) for (; this.golpe < hasta && this.golpe < this.total; this.golpe++) this._tic(s(this.golpe), this.compases.some(c => Math.abs(c.t - this.golpe) < 0.01));
+    for (; this.golpe < this.pulsos.length && this.pulsos[this.golpe].t < hasta; this.golpe++) { const g = this.pulsos[this.golpe], t = s(g.t); if (this.click && t >= ya) this._tic(t, g.fuerte); }
     if (this.ahora() >= this.total && this.ctx.currentTime > s(this.total) + 0.4) { this.sonando = false; clearInterval(this.reloj); this.pos = 0; this.alAcabar(); }
   }
-  _tic(t, fuerte) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = fuerte ? 1568 : 1046; g.gain.setValueAtTime(fuerte ? 0.25 : 0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + 0.06); }
+  _tic(t, fuerte) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = fuerte ? 1568 : 1046; g.gain.setValueAtTime(fuerte ? 0.05 : 0.03, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(g).connect(this.golpes); o.start(t); o.stop(t + 0.06); }
   _callar() {
     if (!this.syn) return; const ya = this.ctx.currentTime;
-    this.fuera.gain.cancelScheduledValues(ya); this.fuera.gain.setTargetAtTime(0, ya, 0.012); this.mudoHasta = ya + 0.24;
-    clearTimeout(this.corte); this.corte = setTimeout(() => this.syn.stopAll(true), 215);
+    this.fuera.gain.cancelScheduledValues(ya); this.fuera.gain.setTargetAtTime(0, ya, 0.012); this.mudoHasta = ya + 0.12;
+    this.syn.stopAll(false); this.golpes.disconnect(); this.golpes = this.ctx.createGain(); this.golpes.connect(this.fuera); // ver reloj-audio.js
   }
   // Una nota suelta, para oír lo que se corrige
   async probar(pista, midi, vel = 90) {
@@ -82,5 +94,11 @@ export class Tocador {
   }
   pausar() { if (!this.sonando) return; this.pos = this.ahora(); this.sonando = false; clearInterval(this.reloj); this._callar(); }
   ir(pos) { const s = this.sonando; if (s) this._callar(); this.pos = Math.max(0, Math.min(pos, this.total)); if (s) { this._desde(this.pos); this._programar(); } }
-  velocidad(bpm, vel) { const p = this.ahora(); this.bpm = bpm; this.vel = vel; if (this.sonando) { this._callar(); this._desde(p); this._programar(); } }
+  velocidad(bpm, vel) {
+    if (!this.sonando) { this.bpm = bpm; this.vel = vel; return; }
+    const cambio = bpm * vel / 60 / this._tramo.v;
+    if (cambio > 1.3 || cambio < 0.75) { const p = this.ahora(); this.bpm = bpm; this.vel = vel; this._callar(); this._desde(p); this._programar(); return; }
+    // Cambio pequeño: lo ya programado sigue igual y la nueva velocidad entra justo después, sin cortar la música
+    const h = this.hecho, t0 = this._s(h); this.bpm = bpm; this.vel = vel; if (h > this._tramo.pos) this.tramos.push({ pos: h, t0, v: this.porSeg }); else this._tramo.v = this.porSeg;
+  }
 }
