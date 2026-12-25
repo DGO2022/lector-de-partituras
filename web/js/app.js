@@ -178,7 +178,10 @@ function cuadro(forzar) {
   }
   ultimos = ahora; compasAqui = comp;
 }
-function seguir(el) { const r = el.getBoundingClientRect(), alto = innerHeight - 130; if (r.top < 60 || r.bottom > alto) scrollBy({ top: r.top - Math.max(70, alto * 0.22), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+// Si la persona mueve la página o está eligiendo instrumentos, no se la lleva de vuelta a las notas
+let movio = 0; for (const t of ['wheel', 'touchmove']) addEventListener(t, () => { movio = Date.now(); }, { passive: true });
+const enPanel = () => { const r = $('panel').getBoundingClientRect(); return r.left < 40 && r.top < innerHeight * 0.4; };
+function seguir(el) { if (Date.now() - movio < 4000 || enPanel()) return; const r = el.getBoundingClientRect(), alto = innerHeight - 130; if (r.top < 60 || r.bottom > alto) scrollBy({ top: r.top - Math.max(70, alto * 0.22), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
 (function bucle() { if (toca.sonando) cuadro(); requestAnimationFrame(bucle); })();
 const boton = () => { $('tocar').classList.toggle('suena', toca.sonando); $('tocar').setAttribute('aria-label', toca.sonando ? 'Pausar' : 'Tocar'); };
 async function play() {
@@ -223,7 +226,7 @@ $('inicio').onclick = $('otra').onclick = () => { pantalla('inicio'); $('seguir'
 $('guardar').title = 'Guarda un archivo MusicXML, que se abre en MuseScore y otros programas'; $('guardar').onclick = descargar;
 $('seguir').onclick = async () => { if (E.part) { pantalla('tocar'); cuadro(true); return; } const u = await ultima(); if (u) abrir(u); };
 $('ejemplo').onclick = async () => { const r = await (await fetch(new URL('ejemplo/ejemplo.json', raiz))).json(); await abrir({ res: [r], fotos: [new URL('ejemplo/ejemplo.jpg', raiz).href] }); };
-$('v-notas').onclick = () => vista('notas'); $('v-foto').onclick = () => vista('foto'); $('tocar').onclick = play;
+$('v-notas').onclick = () => vista('notas'); $('v-foto').onclick = () => vista('foto'); $('a-instrumentos').onclick = () => $('panel').scrollIntoView({ block: 'start' }); $('tocar').onclick = play;
 $('titulo').oninput = e => { E.titulo = e.target.value; guardarLocal(); };
 $('tiempo').onpointerdown = () => { arrastra = true; }; $('tiempo').oninput = e => { if (!E.comp) return; const q = e.target.value / 1000 * E.comp.total; toca.ir(q); cuadro(true); }; $('tiempo').onchange = $('tiempo').onpointerup = () => { arrastra = false; };
 const ponerBpm = v => { E.bpm = Math.max(20, Math.min(300, Math.round(v) || 90)); $('bpm').value = E.bpm; toca.velocidad(E.bpm, 1); reloj(); guardarLocal(); };
