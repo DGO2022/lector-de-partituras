@@ -3,7 +3,7 @@ import sys, os, json, numpy as np
 import onnxruntime as ort
 AQUI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, AQUI)
 from comprimir_modelos import descomprimir
-MOD = os.environ.get("MODELOS", os.path.join(AQUI, "../web/modelos"))
+MOD = os.environ.get("MODELOS", os.path.join(AQUI, "../docs/modelos"))
 ses = {}
 def sesion(n):
     if n not in ses:

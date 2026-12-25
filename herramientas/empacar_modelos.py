@@ -4,7 +4,7 @@ import os, json, glob, sys
 AQUI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, AQUI)
 import numpy as np, onnxruntime as ort
 from comprimir_modelos import descomprimir
-E, M, MAX = sys.argv[1], os.path.join(AQUI, "../web/modelos"), 24_000_000
+E, M, MAX = sys.argv[1], os.path.join(AQUI, "../docs/modelos"), 24_000_000
 s = ort.InferenceSession(descomprimir(open(E+"/numeros.lpm", "rb").read()))
 formas = [list(x.shape[1:]) for x in s.run(None, {"crops": np.zeros((1, 1, 80, 48), np.float32)})]
 for f in glob.glob(M+"/*.bin"): os.remove(f)

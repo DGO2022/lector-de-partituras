@@ -1,5 +1,5 @@
 // Saca de FluidR3Mono (MIT) un archivo por instrumento, para bajar solo los que se usan.
-// Uso: node partir_sonidos.mjs FluidR3Mono_GM.sf3 ../web
+// Uso: node partir_sonidos.mjs FluidR3Mono_GM.sf3 ../docs
 import fs from 'fs'; import path from 'path'; import { SoundBankLoader, BasicSoundBank } from 'spessasynth_core';
 const [,, entrada, web] = process.argv;
 if (BasicSoundBank.isSF3DecoderReady) await BasicSoundBank.isSF3DecoderReady;

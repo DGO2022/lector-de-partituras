@@ -1,4 +1,4 @@
-web/js/package.json
+docs/js/package.json
 __pycache__/
 node_modules/
 *.lpm
