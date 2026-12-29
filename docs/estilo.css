@@ -70,6 +70,7 @@ progress::-webkit-progress-bar{background:var(--raya)}progress::-webkit-progress
 #partitura rect.toque{fill:transparent;cursor:pointer}
 #partitura rect.aqui{fill:#d4155a14}
 .pagina{position:relative;margin-bottom:12px}.pagina img{width:100%;display:block}.pagina svg{position:absolute;inset:0;width:100%;height:100%}
+.pagina rect.aqui{fill:#d4155a1f;stroke:#d4155a80;stroke-width:3}
 .pagina circle{fill:#f0b42999;stroke:#d4155a}
 #panel{position:sticky;top:0;max-height:100dvh;overflow-y:auto;background:var(--panel);padding:20px 18px 140px;border-left:1px solid var(--raya);min-height:100dvh}
 #panel h2{font-size:20px;margin:0 0 6px}#panel h2:not(:first-child){margin-top:26px}
@@ -77,10 +78,12 @@ progress::-webkit-progress-bar{background:var(--raya)}progress::-webkit-progress
 .fila{border-top:1px solid var(--raya);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
 .fila select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--raya);background:var(--fondo);padding:6px 10px;font-weight:600}
 .fila .botoncito{width:44px;padding:0;display:grid;place-items:center}.fila .botoncito.texto{width:auto;padding:0 11px;font-size:14.5px}.botoncito svg{width:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.botoncito[aria-pressed=false] .x,.botoncito[aria-pressed=true] .o{display:none}.fila .botoncito[aria-pressed=true]{background:var(--vino);color:#fff;border-color:transparent}
+.fila .leido{grid-column:1/-1;margin:0;font-weight:600;font-size:15px}
+.chico{min-height:44px;margin:0 0 12px;padding:0 18px;font-size:15px}.chico:disabled{opacity:.45}
 .fila .vol{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
 .fila .vol select{font-weight:400;font-size:14.5px;width:auto;max-width:190px}
 .fila .manos{grid-column:1/-1;justify-self:start;min-height:32px;font-size:14.5px;padding:0}
-.fila.callada select:first-child{opacity:.55}
+.fila.callada select[id^=inst]{opacity:.55}
 input[type=range]{width:100%;height:32px;accent-color:var(--vino-t);margin:0}
 .casilla{display:flex;align-items:center;gap:10px;min-height:44px}.casilla input{width:22px;height:22px;accent-color:var(--vino-t)}
 .creditos{margin-top:20px;font-size:14px;color:var(--suave)}.creditos summary{cursor:pointer;min-height:36px}.creditos p{overflow-wrap:anywhere}

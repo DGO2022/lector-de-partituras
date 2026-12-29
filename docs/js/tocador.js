@@ -29,19 +29,21 @@ export class Tocador {
     })().catch(e => { this.bancos.delete(gm); throw e; }));
     return this.bancos.get(gm);
   }
-  static canal(i) { return i < 9 ? i : i + 1; } // el 10 es de batería
+  static canal(i) { const g = Math.floor(i / 15), r = i % 15; return g * 16 + (r < 9 ? r : r + 1); } // de cada 16, el 10 es de batería
 
   // pistas: [{ gm, volumen 0-1, callada, solo, tr }]
   async ponerPistas(pistas) {
     this.pistas = pistas; if (!this.syn) return;
-    while (this.syn.midiChannels.length <= Tocador.canal(pistas.length)) this.syn.addNewChannel();
+    // con muchos instrumentos hacen falta más canales; se piden una vez y se espera a que el sintetizador los cree
+    const hacen = Tocador.canal(Math.max(0, pistas.length - 1)) + 1; this.canales ??= 16; while (this.canales < hacen) { this.syn.addNewChannel(); this.canales++; }
+    for (let i = 0; this.syn.midiChannels.length < hacen && i < 200; i++) await new Promise(r => setTimeout(r, 10));
     await Promise.all([...new Set(pistas.map(p => p.gm))].map(g => this._banco(g)));
     pistas.forEach((p, i) => { const c = Tocador.canal(i); this.syn.programChange(c, p.gm); this.syn.controllerChange(c, 91, 45); });
     this.volumenes();
   }
   volumenes() {
     if (!this.syn) return; const haySolo = this.pistas.some(p => p.solo), n = Math.max(1, this.pistas.length);
-    this.pistas.forEach((p, i) => this.syn.midiChannels[Tocador.canal(i)].setSystemParameter('gain', p.callada || haySolo && !p.solo ? 0 : p.volumen * p.volumen * 1.6 / Math.sqrt(Math.max(1, n / 2))));
+    this.pistas.forEach((p, i) => this.syn.midiChannels[Tocador.canal(i)]?.setSystemParameter('gain', p.callada || haySolo && !p.solo ? 0 : p.volumen * p.volumen * 1.6 / Math.sqrt(Math.max(1, n / 2))));
   }
   cargar({ eventos, total, pulsos }) { this.eventos = eventos; this.total = total; this.pulsos = pulsos; if (this.sonando) { this._callar(); this._desde(this.ahora()); } }
 
@@ -74,7 +76,7 @@ export class Tocador {
     const a = this._tramo, hasta = Math.max(this.hecho, a.pos + (ya + (document.hidden ? 1.6 : 0.4) - a.t0) * a.v); this.hecho = hasta;
     for (; this.sig < this.eventos.length && this.eventos[this.sig].t < hasta; this.sig++) {
       const e = this.eventos[this.sig], i = e.pista, p = this.pistas[i]; if (!p) continue;
-      const c = Tocador.canal(i), m = e.midi + (p.tr || 0); if (m < 0 || m > 127) continue;
+      const c = Tocador.canal(i), m = e.midi + (e.golpeado ? 0 : p.tr || 0); if (m < 0 || m > 127) continue;
       const ini = Math.max(ya, s(e.t)), fin = Math.max(ini + 0.05, s(e.t + e.dur) - 0.012);
       this.syn.noteOn(c, m, e.vel, { time: ini }); this.syn.noteOff(c, m, { time: fin });
     }
@@ -88,8 +90,8 @@ export class Tocador {
     this.syn.stopAll(false); this.golpes.disconnect(); this.golpes = this.ctx.createGain(); this.golpes.connect(this.fuera); // ver reloj-audio.js
   }
   // Una nota suelta, para oír lo que se corrige
-  async probar(pista, midi, vel = 90) {
-    if (this.sonando) return; await this.encender(); await this.ponerPistas(this.pistas); const c = Tocador.canal(pista), p = this.pistas[pista], t = Math.max(this.ctx.currentTime + 0.03, (this.mudoHasta || 0) + 0.03), m = midi + (p?.tr || 0);
+  async probar(pista, midi, golpeado = false, vel = 90) {
+    if (this.sonando) return; await this.encender(); await this.ponerPistas(this.pistas); const c = Tocador.canal(pista), p = this.pistas[pista], t = Math.max(this.ctx.currentTime + 0.03, (this.mudoHasta || 0) + 0.03), m = midi + (golpeado ? 0 : p?.tr || 0);
     this.fuera.gain.cancelScheduledValues(0); this.fuera.gain.setTargetAtTime(1, t - 0.02, 0.004); this.syn.noteOn(c, m, vel, { time: t }); this.syn.noteOff(c, m, { time: t + 0.55 });
   }
   pausar() { if (!this.sonando) return; this.pos = this.ahora(); this.sonando = false; clearInterval(this.reloj); this._callar(); }

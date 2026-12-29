@@ -17,6 +17,7 @@ export const INSTRUMENTOS = [
   { id: 'guitarra', nombre: 'Guitarra', gm: 24, f: 2, tr: -12, n: 'guitarra|guitar|chitarra|gitarre|guitare|guit|gtr|classical guitar|guitarra clasica|acoustic guitar' },
   { id: 'charango', nombre: 'Charango', gm: 24, f: 2, n: 'charango|charangos|char|ronroco' },
   { id: 'guitarra-electrica', nombre: 'Guitarra eléctrica', gm: 27, f: 2, tr: -12, n: 'guitarra electrica|electric guitar|e guitar|e gitarre|elec gtr|e gtr' },
+  { id: 'mandolina', nombre: 'Mandolina', gm: 24, f: 2, n: 'mandolina|mandolin|mandoline|mandolino|mand|bandurria' },
   { id: 'bajo', nombre: 'Bajo eléctrico', gm: 33, f: 2, tr: -12, n: 'bajo electrico|electric bass|bass guitar|e bass|bajo guitarra' },
   { id: 'arpa', nombre: 'Arpa', gm: 46, f: 2, n: 'arpa|harp|harfe|harpe|hp|hrp' },
   { id: 'soprano', nombre: 'Voz soprano', gm: 52, f: 3, n: 'soprano|sopran|sopranos|s|soprani|dessus' },
@@ -27,8 +28,10 @@ export const INSTRUMENTOS = [
   { id: 'flautin', nombre: 'Flautín', gm: 72, f: 4, tr: 12, n: 'flautin|piccolo|ottavino|picc|petite flute|kleine flote' },
   { id: 'flauta', nombre: 'Flauta', gm: 73, f: 4, n: 'flauta|flautas|flute|flutes|flauto|flauti|flote|floten|fl|flt|traverso' },
   { id: 'flauta-dulce', nombre: 'Flauta dulce', gm: 74, f: 4, n: 'flauta dulce|recorder|blockflote|flauto dolce|flute a bec|rec' },
-  { id: 'quena', nombre: 'Quena', gm: 73, f: 4, n: 'quena|kena|quenas' },
-  { id: 'zampona', nombre: 'Zampoña', gm: 75, f: 4, n: 'zampona|siku|pan flute|panflote|pan pipes|antara' },
+  { id: 'quena', nombre: 'Quena', gm: 73, f: 4, n: 'quena|kena|quenas|quenacho|quenachos|kenacho' },
+  { id: 'zampona', nombre: 'Zampoña', gm: 75, f: 4, n: 'zampona|zamponas|siku|sikus|sikus malta|malta|pan flute|panflote|pan pipes|antara' },
+  { id: 'zanka', nombre: 'Zampoña zanka', gm: 75, f: 4, tr: -12, n: 'zanka|sanka|sikus zanka|siku zanka' },
+  { id: 'toyo', nombre: 'Zampoña toyo', gm: 75, f: 4, tr: -24, n: 'toyo|toyos|sikus toyo' },
   { id: 'oboe', nombre: 'Oboe', gm: 68, f: 4, n: 'oboe|oboes|oboi|hautbois|ob|hoboe' },
   { id: 'corno-ingles', nombre: 'Corno inglés', gm: 69, f: 4, tr: -7, n: 'corno ingles|english horn|cor anglais|corno inglese|englischhorn|e h|eng hn' },
   { id: 'clarinete', nombre: 'Clarinete', gm: 71, f: 4, tr: -2, n: 'clarinete|clarinetes|clarinet|clarinets|clarinetto|clarinetti|klarinette|klarinetten|clarinette|cl|clar|klar' },
@@ -42,6 +45,7 @@ export const INSTRUMENTOS = [
   { id: 'corno', nombre: 'Corno francés', gm: 60, f: 5, tr: -7, n: 'corno|cornos|corno frances|horn|horns|french horn|corni|horner|cor|cors|hn|hr|hrn|trompa|f horn' },
   { id: 'trombon', nombre: 'Trombón', gm: 57, f: 5, n: 'trombon|trombones|trombone|tromboni|posaune|posaunen|tbn|trb|pos' },
   { id: 'tuba', nombre: 'Tuba', gm: 58, f: 5, n: 'tuba|tba|basstuba|euphonium|bombardino|eufonio' },
+  { id: 'pututo', nombre: 'Pututo (caracol)', gm: 60, f: 5, n: 'pututo|pututos|pututu|caracola|conch' },
   { id: 'metales', nombre: 'Metales (grupo)', gm: 61, f: 5, n: 'metales|brass|ottoni|blechblaser|cuivres' },
   { id: 'timbales', nombre: 'Timbales', gm: 47, f: 6, n: 'timbales|timpani|pauken|timbali|timbales de orquesta|timp|pk' },
   { id: 'marimba', nombre: 'Marimba', gm: 12, f: 6, n: 'marimba|mar|mrb' },
@@ -49,5 +53,21 @@ export const INSTRUMENTOS = [
   { id: 'vibrafono', nombre: 'Vibráfono', gm: 11, f: 6, n: 'vibrafono|vibraphone|vibraphon|vib|vibes' },
   { id: 'glockenspiel', nombre: 'Glockenspiel (lira)', gm: 9, f: 6, tr: 24, n: 'glockenspiel|lira|campanelli|glock|glsp|orchestra bells' },
   { id: 'campanas', nombre: 'Campanas', gm: 14, f: 6, n: 'campanas|campanas tubulares|tubular bells|chimes|campane|glocken|cloches' },
+  // Percusión sin altura: `per` son los golpes del banco (de grave a agudo) y `x` dice que se escribe con cabeza en cruz
+  { id: 'gran-caja', nombre: 'Gran caja (bombo)', gm: 117, f: 6, per: [36], n: 'gran caja|bombo|bombos|bass drum|gran cassa|grosse caisse|grosse trommel|bd|tambora|wankar' },
+  { id: 'caja', nombre: 'Caja (redoblante)', gm: 117, f: 6, per: [38], n: 'caja|cajas|redoblante|snare drum|snare|side drum|tambor militar|kleine trommel|caisse claire|rullante|tamburo|tarola|sd' },
+  { id: 'tambores', nombre: 'Tambores (toms)', gm: 118, f: 6, per: [41, 43, 45, 47, 48, 50], n: 'tambor|tambores|toms|tom tom|tom toms|taiko|taikos|tambores graves|drums' },
+  { id: 'tinya', nombre: 'Tinya (tambor agudo)', gm: 118, f: 6, per: [50], n: 'tinya|tinyas|tinia|bongo|bongos|tamborcito' },
+  { id: 'platillos', nombre: 'Platillos', gm: 118, f: 6, per: [49], x: true, n: 'platillo|platillos|platillo suspendido|platillos de choque|cymbal|cymbals|crash|suspended cymbal|piatti|piatto|becken|cymbale|cymbales|cym' },
+  { id: 'sonajas', nombre: 'Sonajas (chajchas)', gm: 118, f: 6, per: [70], x: true, n: 'sonaja|sonajas|chajchas|chaqchas|semillas|maraca|maracas|shaker|cascabeles|sleigh bells|rattle' },
+  { id: 'pandereta', nombre: 'Pandereta', gm: 118, f: 6, per: [54], x: true, n: 'pandereta|pandero|tambourine|tamburello|tambourin|schellentrommel' },
+  { id: 'triangulo', nombre: 'Triángulo', gm: 118, f: 6, per: [81], x: true, n: 'triangulo|triangle|triangolo|triangel' },
+  { id: 'bateria', nombre: 'Batería', gm: 118, f: 6, per: [36], kit: true, n: 'bateria|drum set|drumset|drum kit|schlagzeug|batterie|percusion|percussion|perc' },
 ];
 export const porId = Object.fromEntries(INSTRUMENTOS.map(i => [i.id, i]));
+// Qué golpe suena: { pos: altura escrita en grados, forma: cabeza de la nota }. `alturas` son las distintas que usa esa parte, de grave a aguda
+const KIT = { 30: 35, 31: 36, 32: 41, 33: 43, 34: 45, 35: 38, 36: 47, 37: 48, 38: 50 }, KITX = { 29: 44, 35: 37, 38: 51, 39: 42, 40: 49, 41: 57 };
+export function golpe(inst, { pos, forma }, alturas) {
+  if (inst.kit) return alturas.length > 1 ? (forma ? KITX[pos] ?? 42 : KIT[pos] ?? 38) : 38;
+  const k = alturas.indexOf(pos), n = alturas.length; return inst.per[n < 2 || k < 0 ? 0 : Math.round(k * (inst.per.length - 1) / (n - 1))];
+}

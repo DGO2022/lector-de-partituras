@@ -5,6 +5,8 @@ const TIPOS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd'
 const FUERZA = { pppp: 28, ppp: 34, pp: 44, p: 56, mp: 68, mf: 80, f: 96, ff: 110, fff: 120, ffff: 126, sf: 104, sfz: 106, fz: 104, rfz: 100, fp: 84, sfp: 84 };
 const hijo = (e, t) => { for (const h of e.children) if (h.tagName === t) return h; return null; };
 const txt = (e, t) => hijo(e, t)?.textContent ?? null;
+const tono = e => hijo(e, 'pitch') || hijo(e, 'unpitched'); // las de percusión no tienen tono, pero sí altura escrita
+const paso = p => txt(p, 'step') || txt(p, 'display-step') || 'B', octava = p => num(p, p.tagName === 'pitch' ? 'octave' : 'display-octave', 4);
 const num = (e, t, d = 0) => { const v = parseFloat(txt(e, t)); return Number.isFinite(v) ? v : d; };
 
 export class Partitura {
@@ -44,7 +46,7 @@ export class Partitura {
   renglones() {
     return this.partes.flatMap((p, i) => {
       const dos = [...p.querySelectorAll('staves')].some(s => +s.textContent === 2) || !!p.querySelector('note > staff') && [...p.querySelectorAll('note > staff')].some(s => s.textContent === '2');
-      return (dos ? [1, 2] : [1]).map(s => ({ parte: i, pent: s, doble: dos, clave: (p.querySelector(`clef[number="${s}"] > sign`) || p.querySelector('clef > sign'))?.textContent || 'G' }));
+      return (dos ? [1, 2] : [1]).map(s => ({ parte: i, pent: s, doble: dos, clave: (p.querySelector(`clef[number="${s}"] > sign`) || p.querySelector('clef > sign'))?.textContent || 'G', octava: +(p.querySelector(`clef[number="${s}"] > clef-octave-change`) || p.querySelector('clef:not([number]) > clef-octave-change'))?.textContent || 0 }));
     });
   }
   ponerNombres(nombres) {
@@ -61,7 +63,7 @@ export class Partitura {
     this.partes.forEach((p, ip) => {
       let div = 1, nominal = 4, pulso = 1, tiempo = 0; const fuerza = { 1: 80, 2: 80 };
       [...p.children].forEach((m, im) => {
-        const c = comp[im]; let t = 0, prev = 0, max = 0; const graces = [];
+        const c = comp[im]; if (m.getAttribute('implicit') === 'yes') c.suelto = true; let t = 0, prev = 0, max = 0; const graces = [];
         for (const e of m.children) {
           switch (e.tagName) {
             case 'attributes': {
@@ -82,13 +84,15 @@ export class Partitura {
               break;
             }
             case 'note': {
-              const id = e.getAttribute('id'), pi = hijo(e, 'pitch'), pent = num(e, 'staff', 1), gr = !!hijo(e, 'grace');
+              const id = e.getAttribute('id'), pi = tono(e), pent = num(e, 'staff', 1), gr = !!hijo(e, 'grace');
               const d = gr ? 0 : num(e, 'duration') / div, ac = !!hijo(e, 'chord'), on = ac ? prev : t;
               if (!ac && !gr) { prev = t; t += d; max = Math.max(max, t); }
               if (!pi) break;
               const lig = [...e.children].filter(h => h.tagName === 'tie').map(h => h.getAttribute('type'));
               const not = hijo(e, 'notations'), art = not && hijo(not, 'articulations');
-              const nota = { id, parte: ip, pent, on, dur: d, midi: 12 * (num(pi, 'octave') + 1) + PASO[txt(pi, 'step')] + num(pi, 'alter'), vel: fuerza[pent] || 80, ini: lig.includes('start'), fin: lig.includes('stop') };
+              const nota = { id, parte: ip, pent, on, dur: d, midi: 12 * (octava(pi) + 1) + PASO[paso(pi)] + num(pi, 'alter'), vel: fuerza[pent] || 80, ini: lig.includes('start'), fin: lig.includes('stop') };
+              const tr = +not?.querySelector('ornaments > tremolo')?.textContent || 0; if (tr) nota.trem = tr;
+              if (pi.tagName === 'unpitched') nota.golpe = { pos: octava(pi) * 7 + LETRAS.indexOf(paso(pi)), forma: txt(e, 'notehead') || '' };
               if (art) { if (hijo(art, 'staccato')) nota.corta = 0.5; if (hijo(art, 'staccatissimo')) nota.corta = 0.3; if (hijo(art, 'accent') || hijo(art, 'strong-accent')) nota.vel = Math.min(127, nota.vel + 16); if (hijo(art, 'tenuto')) nota.larga = true; }
               if (gr) { nota.on = t; graces.push(nota); } else { for (const g of graces.splice(0)) c.notas.push({ ...g, adorno: true }); c.notas.push(nota); }
             }
@@ -112,6 +116,7 @@ export class Partitura {
       const corto = f.length && f.every(x => x.max < nom - E) && f.every(x => Math.abs(x.max - max) < E);
       const borde = i === 0 || i === n - 1 || c.repFin || c.repIni || comp[i - 1]?.repFin || comp[i + 1]?.finIni;
       const deAcuerdo = f.length > 1 && f.every(x => Math.abs(x.max - max) < E);
+      if (c.suelto && max) { c.largo = max; c.alzar = i === 0 && max < nom - E; return; } // compás partido o de otra medida, dicho por la propia partitura
       c.largo = corto && borde || deAcuerdo ? max : nom; c.alzar = corto && borde && (i === 0 || !!comp[i - 1].repFin);
       // Una parte leída con tiempo de más se ajusta al compás: si no, retrasaría a las demás y al metrónomo
       for (const x of f) if (x.max > c.largo + E) for (const y of c.notas) if (y.parte === x.parte) { y.on *= c.largo / x.max; y.dur *= c.largo / x.max; }
@@ -141,10 +146,10 @@ export class Partitura {
       const ad = c.notas.filter(x => x.adorno);
       for (const x of c.notas) {
         const clave = `${x.parte}/${x.pent}/${x.midi}`;
-        if (x.adorno) { const her = ad.filter(y => y.on === x.on && y.pent === x.pent && y.parte === x.parte), q = her.indexOf(x), g = 0.11; const t0 = T + x.on - g * (her.length - q); eventos.push({ t: Math.max(0, t0), dur: g, midi: x.midi, vel: x.vel - 8, parte: x.parte, pent: x.pent, ids: [x.id] }); continue; }
+        if (x.adorno) { const her = ad.filter(y => y.on === x.on && y.pent === x.pent && y.parte === x.parte), q = her.indexOf(x), g = 0.11; const t0 = T + x.on - g * (her.length - q); eventos.push({ t: Math.max(0, t0), dur: g, midi: x.midi, vel: x.vel - 8, parte: x.parte, pent: x.pent, ids: [x.id], golpe: x.golpe }); continue; }
         const t = T + x.on, ant = abiertas.get(clave);
         if (x.fin && ant && Math.abs(ant.t + ant.lleno - t) < 0.05) { ant.lleno += x.dur; ant.ids.push(x.id); (ant.tramos ??= []).push([t, x.id]); if (!x.ini) abiertas.delete(clave); continue; }
-        const ev = { t, lleno: x.dur, midi: x.midi, vel: x.vel, parte: x.parte, pent: x.pent, ids: [x.id], corta: x.corta, larga: x.larga };
+        const ev = { t, lleno: x.dur, midi: x.midi, vel: x.vel, parte: x.parte, pent: x.pent, ids: [x.id], corta: x.corta, larga: x.larga, golpe: x.golpe, trem: x.trem };
         eventos.push(ev); if (x.ini) abiertas.set(clave, ev);
       }
       T += c.largo;
@@ -164,12 +169,13 @@ export class Partitura {
     return m;
   }
   compasDe(id) { const m = this.nota(id)?.closest('measure'); return m ? [...m.parentNode.children].indexOf(m) : -1; }
-  esSilencio(id) { return !hijo(this.nota(id), 'pitch'); }
+  esSilencio(id) { return !tono(this.nota(id)); }
   describir(id) {
-    const e = this.nota(id), p = e && hijo(e, 'pitch'); if (!e) return '';
+    const e = this.nota(id), p = e && tono(e); if (!e) return '';
     const fig = { whole: 'redonda', half: 'blanca', quarter: 'negra', eighth: 'corchea', '16th': 'semicorchea', '32nd': 'fusa', '64th': 'semifusa' }[txt(e, 'type')] || '', pt = [...e.children].filter(h => h.tagName === 'dot').length;
     const f = fig + (pt ? ' con puntillo' : '');
     if (!p) return 'Silencio' + (f ? ' de ' + f : '');
+    if (p.tagName === 'unpitched') return ('Golpe' + (f ? ' de ' + f : '')).trim();
     const N = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' }, al = num(p, 'alter');
     return `${N[txt(p, 'step')]}${{ '-2': '♭♭', '-1': '♭', 1: '♯', 2: '𝄪' }[al] || ''} ${f}`.trim();
   }
@@ -188,19 +194,20 @@ export class Partitura {
   _soltarLigaduras(e) { for (const h of [...e.children]) if (h.tagName === 'tie') h.remove(); e.querySelectorAll('notations > tied').forEach(x => x.remove()); }
   _despues = ['pitch', 'chord', 'rest'];
   _altura(e, letra, oct, alter) {
+    const g = hijo(e, 'unpitched'); if (g) { g.replaceChildren(this._el('display-step', letra), this._el('display-octave', oct)); return; }
     let p = hijo(e, 'pitch');
     if (!p) { const r = hijo(e, 'rest'); p = this._el('pitch'); r ? r.replaceWith(p) : e.prepend(p); }
     p.replaceChildren(this._el('step', letra), ...(alter ? [this._el('alter', alter)] : []), this._el('octave', oct));
   }
   mover(id, pasos) {
     const e = this.nota(id); if (!e) return; this.guardar();
-    const p = hijo(e, 'pitch');
+    const p = tono(e);
     if (!p) { // un silencio que en verdad era una nota: aparece en medio del pentagrama
       const cl = this._clave(e); this._altura(e, ...(cl === 'F' ? ['D', 3] : cl === 'C' ? ['C', 4] : ['B', 4]), 0);
       if (!txt(e, 'type')) { const d = num(e, 'duration') / this._div(e); const par = Object.entries(TIPOS).find(([, v]) => Math.abs(v - d) < 0.01); if (par) this._poner(e, 'type', par[0], ['voice', 'duration']); }
       return;
     }
-    const k = LETRAS.indexOf(txt(p, 'step')) + 7 * num(p, 'octave') + pasos, l = LETRAS[((k % 7) + 7) % 7];
+    const k = LETRAS.indexOf(paso(p)) + 7 * octava(p) + pasos, l = LETRAS[((k % 7) + 7) % 7];
     this._soltarLigaduras(e); this._poner(e, 'accidental', null); this._altura(e, l, Math.floor(k / 7), this._armadura(e)[l] || 0);
   }
   alterar(id, a) {
@@ -234,16 +241,16 @@ export class Partitura {
     const e = this.nota(id); if (!e) return; this.guardar(); const g = this._acorde(e);
     if (g.length > 1) { if (e === g[0]) hijo(g[1], 'chord').remove(); const queda = g.find(x => x !== e).getAttribute('id'); e.remove(); this._mapa = null; return queda; }
     if (hijo(e, 'grace')) { let v = e.nextElementSibling; while (v && v.tagName !== 'note') v = v.nextElementSibling; e.remove(); this._mapa = null; return v?.getAttribute('id'); }
-    const p = hijo(e, 'pitch'); if (!p) { this.pila.pop(); return id; }
+    const p = tono(e); if (!p) { this.pila.pop(); return id; }
     p.replaceWith(this._el('rest')); this._soltarLigaduras(e);
-    for (const t of ['accidental', 'stem', 'notations']) hijo(e, t)?.remove();
+    for (const t of ['accidental', 'stem', 'notehead', 'notations']) hijo(e, t)?.remove();
     e.closest('measure').querySelectorAll('beam').forEach(b => b.remove()); return id;
   }
   agregar(id) { // otra nota en el mismo acorde, una tercera arriba
-    const e = this.nota(id), p = e && hijo(e, 'pitch'); if (!p) return null; this.guardar(); const g = this._acorde(e), c = e.cloneNode(true);
+    const e = this.nota(id), p = e && tono(e); if (!p) return null; this.guardar(); const g = this._acorde(e), c = e.cloneNode(true);
     const nuevo = 'n' + (++this.ultimo); c.setAttribute('id', nuevo); this._soltarLigaduras(c); for (const t of ['accidental', 'notations', 'stem']) hijo(c, t)?.remove(); c.querySelectorAll('beam').forEach(b => b.remove());
-    if (!hijo(c, 'chord')) hijo(c, 'pitch').before(this._el('chord'));
-    const k = LETRAS.indexOf(txt(p, 'step')) + 7 * num(p, 'octave') + 2, l = LETRAS[k % 7]; this._altura(c, l, Math.floor(k / 7), this._armadura(e)[l] || 0);
+    if (!hijo(c, 'chord')) tono(c).before(this._el('chord'));
+    const k = LETRAS.indexOf(paso(p)) + 7 * octava(p) + 2, l = LETRAS[k % 7]; this._altura(c, l, Math.floor(k / 7), this._armadura(e)[l] || 0);
     g[g.length - 1].after(c); this._mapa = null; return nuevo;
   }
 }

@@ -37,6 +37,7 @@ function afinacion(t, id) {
 export function reconocer(texto) {
   const sin = texto.replace(/\([^)]*\)?/g, ' '); if (sin !== texto && limpiar(sin)) { const r = reconocer(sin); if (r) return r; } // «Quena en Sol (o flauta)» es una quena
   const t = limpiar(texto); if (!t) return null;
+  const per = t.match(/^perc(?:usion|ussion|ussioni)?\s+(?:\d+\s+)?(\D.*)$/); if (per) { const r = reconocer(per[1]); if (r) return { ...r, num: '' }; } // «Percusión 3: caja»
   const sinClave = t.replace(/\b(?:in|en|em)\s+(sol|do|re|mi|fa|la|si|[a-h])\s?(b|es|flat|bemol|sostenido|sharp)?\b/, ' ').replace(/^(si|mi|la|[a-h])\s?(b|flat|bemol)\s/, ' ').replace(/\b[a-h]\s?(b|flat)$/, ' ');
   const pal = sinClave.split(' ').filter(p => p && !/^(\d+|i{1,3}|iv|vi{0,3}|solo|soli|div|1st|2nd|3rd|er|do|y|and|et|e|und)$/.test(p) || p === 'e');
   const junto = pal.join(' '); if (!junto) return null;
@@ -75,6 +76,8 @@ export function tituloDe(renglones) {
 
 // El instrumento escrito como encabezado («Violines I», «Quena en Sol»): empieza el renglón y va a la izquierda
 export function encabezado(renglones) {
-  const c = renglones.filter(r => r.x < 0.5 && r.conf > 0.7 && limpiar(r.t).split(' ').length <= 6 && reconocer(limpiar(r.t).split(' ')[0].length > 2 ? r.t.trim().split(/\s+/)[0] : ''));
+  const c = renglones.filter(r => r.x < 0.5 && r.conf > 0.7 && limpiar(r.t.replace(/\([^)]*\)?/g, ' ')).split(' ').length <= (/^\s*perc/i.test(r.t) ? 12 : 6) && reconocer(limpiar(r.t).split(' ')[0].length > 2 ? r.t.trim().split(/\s+/)[0] : ''));
   return c.sort((a, b) => b.alto - a.alto)[0]?.t || '';
 }
+// «Platillo y caja», «Sonajas y tambores»: los instrumentos de percusión que comparten un pentagrama
+export const percusiones = t => [...new Set(t.replace(/\([^)]*\)?/g, ' ').replace(/^\s*perc[^:]*:/i, '').split(/\s+[ye]\s+|[\/,:;+&]|\s+and\s+/).map(x => reconocer(x)?.id).filter(id => porId[id]?.per))];

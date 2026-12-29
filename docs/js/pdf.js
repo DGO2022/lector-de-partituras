@@ -1,4 +1,5 @@
 // Abre un PDF y convierte en imagen solo las páginas que se van a leer.
+import { analizar } from './simbolos.js';
 const base = new URL('../vendor/pdfjs/', import.meta.url);
 let carga = null;
 const libreria = () => carga ??= import(new URL('pdf.min.mjs', base).href).then(m => { m.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', base).href; return m; }).catch(e => { carga = null; throw e; });
@@ -10,11 +11,13 @@ export async function abrirPdf(archivo) {
     doc = await lib.getDocument({ data, wasmUrl: new URL('wasm/', base).href, standardFontDataUrl: new URL('standard_fonts/', base).href, verbosity: 0 }).promise;
   } catch (e) { throw falla(e.name === 'PasswordException' ? 'pdf_clave' : /InvalidPDF|MissingPDF|UnexpectedResponse|Format/.test(e.name) ? 'pdf_danado' : 'pdf_error', e); }
   if (!doc.numPages) throw falla('pdf_danado');
-  return new Pdf(doc);
+  return new Pdf(doc, lib.OPS);
 }
 
 class Pdf {
-  constructor(doc) { this.doc = doc; this.paginas = doc.numPages; }
+  constructor(doc, OPS) { this.doc = doc; this.paginas = doc.numPages; this.OPS = OPS; }
+  // Las notas tal como las trae el PDF; null si la página es una foto, un escaneo o puro texto
+  async simbolos(n) { const pg = await this.doc.getPage(n); try { return await analizar(pg, this.OPS); } catch (e) { console.error(e); return null; } }
   // La página n (desde 1) dibujada con el ancho pedido, en puntos de imagen
   async dibujar(n, ancho, tope = 12e6) {
     const pg = await this.doc.getPage(n), uno = pg.getViewport({ scale: 1 }), k = Math.min(ancho / uno.width, Math.sqrt(tope / (uno.width * uno.height)));
