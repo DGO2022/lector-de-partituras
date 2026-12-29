@@ -5,12 +5,15 @@ los corre, los pide. Cada vez que homr necesita un modelo, este módulo busca la
 en `listos`; si no está, la anota en `pedidos`. La página ejecuta los pedidos (en paralelo,
 con ONNX Runtime) y vuelve a llamar a `leer`. Cuando ya no hay pedidos, hay partitura.
 """
+import copy
 import hashlib
 import json
 import os
 import sys
 import types
 import xml.etree.ElementTree as ET
+from collections import Counter
+from fractions import Fraction
 
 import numpy as np
 
@@ -76,7 +79,7 @@ for _m in ("tarfile",):
 
 import cv2  # noqa: E402
 from homr import main as hm  # noqa: E402
-from homr import number_recognition, staff_parsing, staff_parsing_tromr, system_repair  # noqa: E402
+from homr import number_recognition, staff_parsing, staff_parsing_tromr, system_repair, triplet_restoration  # noqa: E402
 from homr.music_xml_generator import XmlGeneratorArguments, generate_xml, last_time_signatures  # noqa: E402
 from homr.segmentation import inference_segnet  # noqa: E402
 from homr.model import MultiStaff, Staff, StaffPoint  # noqa: E402
@@ -144,7 +147,257 @@ for _ruta in (number_recognition.model_path,):  # homr mira si el archivo existe
         except OSError:
             pass
 
+# ---------- pentagramas que homr no vio ----------
+def _completar(staffs, lineas, foto=None):
+    """homr a veces se salta un pentagrama entero, y con él se pierde un instrumento. Aquí se buscan
+    cinco líneas parejas en los huecos donde cabría uno, siguiendo la forma de los vecinos."""
+    if not staffs:
+        return staffs
+    ancho = max(s.max_x - s.min_x for s in staffs)
+    buenos = sorted((s for s in staffs if s.max_x - s.min_x > 0.5 * ancho), key=lambda s: s.min_y)
+    u = float(np.median([s.average_unit_size for s in buenos]))
+    lin = (lineas > 0).astype(np.uint8)
+    alto, largo = lin.shape
+    gordas = cv2.dilate(lin, np.ones((3, 1), np.uint8))
+    if foto is not None and foto.shape[:2] == lin.shape:  # a veces la red deja fuera una sola línea: se mira también la tinta
+        gris = foto if foto.ndim == 2 else cv2.cvtColor(foto, cv2.COLOR_BGR2GRAY)
+        tinta = cv2.adaptiveThreshold(gris, 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, int(4 * u) | 1, 10)
+        tinta = cv2.dilate(tinta, np.ones((2, 1), np.uint8))
+    else:
+        tinta = None
+    x0, x1 = int(np.median([s.min_x for s in buenos])), int(np.median([s.max_x for s in buenos]))
+    xs = np.arange(max(0, x0), min(largo, x1), 3)
+    if len(xs) < 50:
+        return staffs
+    medio = float(xs.mean())
+
+    def curva(s):
+        gx, gy = [p.x for p in s.grid], [p.y[2] for p in s.grid]
+        # más allá de su orilla se sigue la inclinación general
+        m = np.polyfit(gx, gy, 1)[0] if len(gx) > 5 else 0.0
+        y = np.interp(xs, gx, gy)
+        y = y + np.where(xs < gx[0], (xs - gx[0]) * m, 0) + np.where(xs > gx[-1], (xs - gx[-1]) * m, 0)
+        return y, float(np.interp(medio, xs, y))
+
+    hechos = [(s, *curva(s)) for s in buenos]
+    nuevos = []
+    for i in range(len(hechos) + 1):
+        antes, luego = hechos[i - 1] if i else None, hechos[i] if i < len(hechos) else None
+        a = antes[2] + 3.5 * u if antes else 0.0
+        b = luego[2] - 3.5 * u if luego else float(alto)
+        if not antes:
+            a = max(a, b - 60 * u)
+        if not luego:
+            b = min(b, a + 60 * u)
+        if b - a < 4 * u:
+            continue
+        ys = np.arange(int(a), int(b))
+        d0 = antes[1] - antes[2] if antes else luego[1] - luego[2]
+        d1 = luego[1] - luego[2] if luego else antes[1] - antes[2]
+        t = np.clip((ys - (antes[2] if antes else a)) / max(1.0, (luego[2] if luego else b) - (antes[2] if antes else a)), 0, 1)
+        filas = np.rint(ys[:, None] + d0[None] * (1 - t[:, None]) + d1[None] * t[:, None]).astype(int)
+        dentro = (filas >= 0) & (filas < alto)
+        hay = gordas[np.clip(filas, 0, alto - 1), xs[None]] * dentro
+        perfil = hay.mean(1)
+        red = perfil
+        if tinta is not None:
+            perfil = np.maximum(perfil, (tinta[np.clip(filas, 0, alto - 1), xs[None]] * dentro).mean(1))
+        cand = []
+        for uu in u * np.linspace(0.92, 1.08, 9):
+            for k in range(int(4 * uu) + 1, len(ys)):
+                r = [perfil[int(round(k - uu * j))] for j in range(5)]
+                if min(r) < 0.4 or sum(r) < 2.75 or sorted(red[int(round(k - uu * j))] for j in range(5))[1] < 0.4:
+                    continue
+                entre = [perfil[int(round(k - uu * (j + 0.5)))] for j in range(4)]
+                nota = sum(r) / 5 - sum(entre) / 4
+                if nota > 0.35:
+                    cand.append((nota, k, float(uu)))
+        cand.sort(reverse=True)
+        puestos = []
+        for nota, k, uu in cand:
+            c = k - 2 * uu
+            if any(abs(c - q) < 7 * u for q in puestos):
+                continue
+            puestos.append(c)
+            tt = float(t[int(round(c))])
+            base = float(ys[0]) + c + d0 * (1 - tt) + d1 * tt
+            # ajuste fino por tramos: en una foto las líneas no van del todo derechas
+            corr = []
+            for w in range(0, len(xs), 14):
+                tr = slice(max(0, w - 14), w + 28)
+                mejor = (-1.0, 0.0)
+                for dy in np.arange(-0.45 * u, 0.46 * u, 0.5):
+                    v = np.mean([lin[np.clip(np.rint(base[tr] + dy + uu * (j - 2)).astype(int), 0, alto - 1), xs[tr]].mean() for j in range(5)])
+                    v -= 0.002 * abs(dy)
+                    if v > mejor[0]:
+                        mejor = (float(v), float(dy))
+                corr.append(mejor[1] if mejor[0] > 0.25 else np.nan)
+            corr = np.array(corr)
+            corr = np.interp(np.arange(len(corr)), np.flatnonzero(~np.isnan(corr)), corr[~np.isnan(corr)]) if (~np.isnan(corr)).any() else np.zeros(len(corr))
+            suave = np.array([np.median(corr[max(0, q - 1):q + 2]) for q in range(len(corr))])
+            centro = base + np.interp(np.arange(len(xs)), np.arange(len(corr)) * 14 + 7, suave)
+            pts = [StaffPoint(float(x), [float(np.interp(x, xs, centro)) + uu * (j - 2) for j in range(5)], 0.0)
+                   for x in range(int(xs[0]) // 10 * 10, int(xs[-1]) + 1, 10)]
+            nuevos.append(Staff(pts))
+    if nuevos:
+        eprint("Pentagramas recuperados:", len(nuevos))
+    return sorted([*staffs, *nuevos], key=lambda s: s.min_y)
+
+
+_detectar = hm.detect_staff
+
+
+def _detectar_todos(debug, imagen, *resto):
+    staffs = _detectar(debug, imagen, *resto)
+    try:
+        return _completar(staffs, imagen, debug.original_image)
+    except Exception as e:  # es una ayuda: si falla, se sigue con lo que vio homr
+        eprint("completar", e)
+        return staffs
+
+
+hm.detect_staff = _detectar_todos
+
 _CONF = hm.ProcessingConfig(False, False, False, False, -1, False, False, False, False)
+
+
+def _tresillos_falsos(voces, previos=None):
+    """El lector confunde a veces tres corcheas unidas con un tresillo, y el compás queda corto. Si el largo
+    del compás (por su medida y por lo que tocan los demás) cuadra al leerlas normales, se corrigen."""
+    partes = []
+    for v, voz in enumerate(voces):
+        medida = None
+        if previos and v < len(previos) and previos[v] and all(str(x).isdigit() for x in previos[v]):
+            medida = Fraction(int(previos[v][0]), int(previos[v][1]))
+        lista, ahora, fila = [], [], 0
+        for i, s in enumerate(voz):
+            if s.rhythm.startswith("timeSignature"):
+                a, _, b = s.rhythm[13:].partition("/")
+                medida = Fraction(int(a), int(b)) if a.isdigit() and b.isdigit() else None
+            if s.rhythm == "newline" or "barline" in s.rhythm or "repeat" in s.rhythm:
+                if any(voz[j].rhythm.startswith(("note", "rest", "measureRest")) for j in ahora):
+                    lista.append((fila, ahora, medida))
+                ahora = []
+                if s.rhythm == "newline":
+                    lista.append(None)
+                    fila += 1
+            else:
+                ahora.append(i)
+        partes.append(lista)
+    def largo(simbolos):
+        return max((triplet_restoration._get_length(m) for m in triplet_restoration._split_into_measures(simbolos)), default=Fraction(0))
+    juntos = len({tuple(k for k, x in enumerate(p) if x is None) for p in partes}) == 1  # todas las voces con los mismos compases
+    for v, lista in enumerate(partes):
+        for k, x in enumerate(lista):
+            if x is None:
+                continue
+            voz, (_, ids, medida) = voces[v], x
+            if not any(voz[i].is_tuplet() for i in ids):
+                continue
+            L, votos = largo([voz[i] for i in ids]), Counter()
+            if medida:
+                votos[medida] += 1.5
+            if juntos:
+                for w, otra in enumerate(partes):
+                    if w != v and otra[k] and not any(voces[w][i].is_tuplet() for i in otra[k][1]):
+                        n = largo([voces[w][i] for i in otra[k][1]])
+                        if n:
+                            votos[n] += 1
+            if not votos:
+                continue
+            meta = votos.most_common(1)[0][0]
+            if L == meta or votos[L] >= votos[meta]:
+                continue
+            tres = [i for i in ids if voz[i].is_tuplet()]
+            golpes = []  # las notas de un acorde van juntas
+            for i in tres:
+                if golpes and i - golpes[-1][-1] <= 2 and voz[i - 1].rhythm.startswith("chord"):
+                    golpes[-1].append(i)
+                else:
+                    golpes.append([i])
+            grupos = [[i for g in golpes[q:q + 3] for i in g] for q in range(0, len(golpes), 3)]
+            pruebas = [grupos] + [[g for b, g in enumerate(grupos) if m >> b & 1] for m in sorted(range(1, 2 ** min(len(grupos), 6) - 1), key=lambda m: bin(m).count("1"))]
+            for p in pruebas:
+                cambian = {i for g in p for i in g}
+                if largo([voz[i].remove_tuplet() if i in cambian else voz[i] for i in ids]) == meta:
+                    for i in cambian:
+                        voz[i] = voz[i].remove_tuplet()
+                    break
+    return voces
+
+
+def _callados(voces):
+    """Un silencio solo en su compás vale por todo el compás, aunque se haya leído de otro largo."""
+    for voz in voces:
+        ids = []
+        for i, s in enumerate(voz + [EncodedSymbol("newline")]):
+            if s.rhythm == "newline" or "barline" in s.rhythm or "repeat" in s.rhythm:
+                suenan = [j for j in ids if voz[j].rhythm.startswith(("note", "rest", "measureRest"))]
+                lados = [voz[j].position for j in suenan]
+                if suenan and len(set(lados)) == len(lados) and all(voz[j].rhythm.startswith("rest") and not voz[j].rhythm.endswith("m") for j in suenan):
+                    for j in suenan:
+                        voz[j] = copy.copy(voz[j])
+                        voz[j].rhythm, voz[j]._duration = "measureRest", None
+                ids = []
+            else:
+                ids.append(i)
+    return voces
+
+
+def _tresillos_por_distancia(voces):
+    """En letra muy chica, corchea y dos semicorcheas también se leen como tresillo. Las notas de un tresillo
+    van a la misma distancia; en esas figuras la nota larga deja más espacio. Solo se corrige si se repite."""
+    def cambia(s, n):
+        s = copy.copy(s)
+        s.rhythm, s._duration = s.rhythm.replace("_12", f"_{n}", 1), None
+        return s
+    for voz in voces:
+        grupos, racha, golpes = [], [], []  # golpe: notas que suenan juntas
+        def cerrar(sigue=None):
+            if racha and len(racha) % 3 == 0:
+                for q in range(0, len(racha), 3):
+                    g = racha[q:q + 3]
+                    xs = [voz[p[0]].image_coordinates for p in g]
+                    n = racha[q + 3] if q + 3 < len(racha) else sigue
+                    xs.append(voz[n[0]].image_coordinates if n else None)
+                    if all(c is not None for c in xs[:3]):
+                        d = [xs[1][0] - xs[0][0], xs[2][0] - xs[1][0], xs[3][0] - xs[2][0] if xs[3] is not None else None]
+                        if min(d[0], d[1]) > 0:
+                            grupos.append((g, d))
+            racha.clear()
+        junta = False
+        for i, s in enumerate(voz):
+            if s.rhythm == "chord":
+                junta = True
+                continue
+            if s.rhythm.startswith(("note", "rest")):
+                if junta and golpes:
+                    golpes[-1].append(i)
+                else:
+                    if racha and voz[racha[-1][0]].rhythm == "note_12" and s.rhythm != "note_12":
+                        cerrar([i])
+                    golpes.append([i])
+                    if s.rhythm == "note_12":
+                        racha.append(golpes[-1])
+            elif "barline" in s.rhythm or "repeat" in s.rhythm or s.rhythm == "newline":
+                cerrar()
+            junta = False
+        cerrar()
+        if len(grupos) < 6:
+            continue
+        def pasa(f):
+            return sum(map(f, grupos)) >= 0.8 * len(grupos)
+        if pasa(lambda g: g[1][0] > 1.25 * g[1][1]) and not pasa(lambda g: g[1][2] is None or g[1][2] > 1.25 * g[1][1]):
+            valores = (8, 16, 16)
+        elif pasa(lambda g: 0.8 < g[1][0] / g[1][1] < 1.25 and (g[1][2] is None or g[1][2] > 1.3 * g[1][1])):
+            valores = (16, 16, 8)
+        else:
+            continue
+        for g, _ in grupos:
+            for golpe, n in zip(g, valores):
+                for i in golpe:
+                    voz[i] = cambia(voz[i], n)
+    return voces
 
 
 class Lectura:
@@ -216,6 +469,7 @@ class Lectura:
             staff_parsing.prepare_staff_image, staff_parsing.parse_staff_image = preparar, analizar
         if pedidos:
             return None
+        voces = _tresillos_por_distancia(_tresillos_falsos(_callados(voces), self.compases))
         xml = generate_xml(XmlGeneratorArguments(False, None, None), voces, "", self.compases)
         return {"xml": ET.tostring(xml, encoding="unicode"), "compases": json.dumps(last_time_signatures(xml)), "sistemas": self._sistemas(),
                 # si los sistemas no se parecen entre sí, homr lee los pentagramas uno tras otro
@@ -275,7 +529,7 @@ class Lectura:
         for s in fila.staffs:
             p = s.grid[0]
             centros.append((float(min(p.y)) + float(max(p.y))) / 2 - y0)
-        nombres = [[] for _ in fila.staffs]
+        nombres, sin_leer = [[] for _ in fila.staffs], []  # sin_leer: nombres sin pentagrama de cinco líneas al lado
         for c, (t, conf) in leidos.get("margen", []):
             if conf < 0.5 or not any(ch.isalpha() for ch in t):
                 continue
@@ -284,10 +538,12 @@ class Lectura:
             alto = (max(fila.staffs[i].grid[0].y) - min(fila.staffs[i].grid[0].y)) / 2 + 4 * u
             if abs(cy - centros[i]) < alto:
                 nombres[i].append((cy, float(c[:, 0].min()), t))
+            else:
+                sin_leer.append((cy, float(c[:, 0].min()), t))
         arriba = [{"t": t, "conf": conf, "x": float(c[:, 0].mean()) / img.shape[1], "y": float(c[:, 1].mean()) / techo,
                    "alto": float(np.linalg.norm(c[3] - c[0])) / u} for c, (t, conf) in leidos.get("arriba", []) if conf > 0.5]
         return {"nombres": [" ".join(t for _, _, t in sorted(ns)) for ns in nombres],
-                "arriba": arriba}
+                "sin_leer": [t for _, _, t in sorted(sin_leer)], "arriba": arriba}
 
 
 def _acercar(simbolos, staff, a_foto):

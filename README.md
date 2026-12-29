@@ -13,32 +13,41 @@ python3 -m http.server 8000
 Abre http://localhost:8000. La página está en `docs` porque GitHub Pages publica desde esa carpeta:
 cada cambio que llega a `main` se publica solo.
 
-La primera visita descarga unos 140 MB; después el navegador los reutiliza.
+Leer una foto o un escaneo descarga unos 140 MB la primera vez; después el navegador los reutiliza.
+Los PDF hechos con MuseScore no los necesitan.
 
 ## Qué tan bien lee
 
-Notas con altura y momento correctos (F1), medidas con partituras impresas:
+Notas con altura y momento correctos, comparadas con el archivo original:
 
 | Prueba | Acierto |
 |---|---|
+| PDF de MuseScore: 3 partituras generales de 15 a 25 instrumentos | 100% |
+| PDF de MuseScore: otras 20 obras, no usadas para ajustar el lector | 99% |
+| Imágenes nítidas de partituras generales (21 páginas) | 99%, sin la percusión |
 | 16 fotos reales de celular, piano difícil | 94% |
 | 12 escaneos reales | 93% (la peor página, 46%) |
 
-Falla más en tresillos, piano muy cargado y barras punteadas. No lee partituras escritas a mano,
-tablatura ni batería. Lo que falle se corrige tocando la nota.
+En fotos falla más en tresillos, piano muy cargado y barras punteadas, y no lee la percusión de una
+línea (la página avisa cuál faltó). No lee partituras escritas a mano ni tablatura. Lo que falle se
+corrige tocando la nota. Falta probarla en más celulares, y con PDF de programas distintos de MuseScore.
 
 ## Cómo funciona
 
-1. `docs/lector/lector.js` reparte el trabajo. `obrero-python.js` corre homr (Python, con Pyodide)
+1. `docs/js/simbolos.js` lee los PDF hechos con un programa de partituras. Ahí las notas vienen
+   escritas como letras musicales (SMuFL), así que no hay que adivinarlas en la imagen: junta todos
+   los pentagramas de cada sistema, la percusión y también las hojas sueltas de cada músico.
+   Si el PDF es un escaneo, se lee como una foto.
+2. `docs/lector/lector.js` reparte el trabajo. `obrero-python.js` corre homr (Python, con Pyodide)
    y `obrero-modelo.js` ejecuta las redes con ONNX Runtime; hay varios en paralelo.
-2. `docs/lector/lector.py` une homr con la página: endereza la foto, completa pentagramas
-   cortados, ubica cada nota en la foto y lee los nombres de los instrumentos.
-3. `docs/js/partitura.js` guarda la partitura (MusicXML), arma repeticiones y ligaduras, marca los
+3. `docs/lector/lector.py` une homr con la página: endereza la foto, completa pentagramas
+   cortados, busca los que homr se saltó, corrige tresillos que no lo son, ubica cada nota en la foto y lee los nombres de los instrumentos.
+4. `docs/js/partitura.js` guarda la partitura (MusicXML), arma repeticiones y ligaduras, marca los
    compases que no cuadran y permite corregir.
-4. `docs/js/tocador.js` toca con SpessaSynth; hay un archivo de sonido por instrumento en `docs/sonidos`.
+5. `docs/js/tocador.js` toca con SpessaSynth; hay un archivo de sonido por instrumento en `docs/sonidos`.
    `docs/js/reloj-audio.js` pone al sintetizador en hora con el metrónomo.
-5. `docs/js/pdf.js` abre los PDF con PDF.js y dibuja solo las páginas elegidas.
-6. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
+6. `docs/js/pdf.js` abre los PDF con PDF.js y dibuja solo las páginas elegidas.
+7. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
 
 ## Rehacer los archivos pesados
 
