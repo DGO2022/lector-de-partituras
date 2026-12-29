@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lector de partituras</title>
-<meta name="description" content="Página que lee la foto de una partitura y la toca. Se sube una imagen, la página reconoce las notas y los instrumentos escritos, y las reproduce con el sonido de cada instrumento. Permite cambiar instrumentos, volumen, velocidad y corregir notas. Todo ocurre dentro del navegador.">
+<meta name="description" content="Página que lee la foto o el PDF de una partitura y la toca. Se sube una imagen o un PDF, la página reconoce las notas y los instrumentos escritos, y las reproduce con el sonido de cada instrumento. Permite cambiar instrumentos, volumen, velocidad y corregir notas. Todo ocurre dentro del navegador.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap">
 <link rel="stylesheet" href="estilo.css">
 </head>
@@ -22,9 +22,9 @@
     <div class="portada">
       <div class="dice">
         <h1>Sube una partitura y escúchala</h1>
-        <p>Toma una foto o elige una imagen. La página lee las notas, reconoce los instrumentos escritos y la toca.</p>
+        <p>Toma una foto, o elige una imagen o un PDF. La página lee las notas, reconoce los instrumentos escritos y la toca.</p>
         <div class="botones">
-          <label class="grande"><input id="archivo" type="file" accept="image/*" multiple>Elegir imagen</label>
+          <label class="grande"><input id="archivo" type="file" accept="image/*,application/pdf,.pdf" multiple>Elegir foto o PDF</label>
           <button id="ejemplo" type="button" class="linea">Escuchar un ejemplo</button>
         </div>
         <button id="seguir" type="button" class="enlace" hidden>Volver a la última partitura</button>
@@ -32,16 +32,17 @@
       <svg id="adorno" viewBox="0 0 640 300" aria-hidden="true"></svg>
     </div>
     <div class="consejos">
-      <div><h2>Para que lea bien</h2><p>Foto de frente, con luz pareja y la hoja completa. Una página por foto; si son varias, elígelas juntas y en orden.</p></div>
+      <div><h2>Para que lea bien</h2><p>El PDF es lo que mejor lee, y eliges qué páginas. Si es una foto, tómala de frente, con luz pareja y la hoja completa.</p></div>
       <div><h2>Qué no lee</h2><p>Partituras escritas a mano, tablaturas ni batería. En fotos muy movidas u oscuras se equivoca más.</p></div>
-      <div><h2>Tu foto no sale de aquí</h2><p>Se lee dentro de tu navegador. La primera vez baja unos 140 MB; usa Wi‑Fi. Después ya queda guardado.</p></div>
+      <div><h2>Tu partitura no sale de aquí</h2><p>Se lee dentro de tu navegador. La primera vez baja unos 140 MB; usa Wi‑Fi. Después ya queda guardado.</p></div>
     </div>
   </section>
 
   <section id="p-previa" hidden>
-    <h1>¿Se ve derecha y completa?</h1>
+    <h1 id="previa-titulo">¿Se ve derecha y completa?</h1>
+    <p id="previa-nota" class="nota"></p>
     <div id="miniaturas"></div>
-    <div class="botones"><button id="leer" type="button" class="grande">Leer partitura</button><button id="cancelar" type="button" class="linea">Elegir otra</button></div>
+    <div class="botones"><button id="leer" type="button" class="grande">Leer partitura</button><button id="cancelar" type="button" class="linea">Elegir otra</button><button id="todas" type="button" class="enlace" hidden>Marcar todas</button></div>
   </section>
 
   <section id="p-leyendo" hidden aria-live="polite">
@@ -58,6 +59,7 @@
           <button id="a-instrumentos" type="button">Elegir instrumentos</button>
         </div>
         <p id="aviso" class="aviso" hidden></p>
+        <p id="silencio" class="aviso" hidden><span id="silencio-texto"></span> <button id="saltar" type="button" class="enlace"></button></p>
         <div id="partitura" class="papel"></div>
         <div id="fotos" class="papel" hidden></div>
       </div>
@@ -68,7 +70,7 @@
         <h2>Opciones</h2>
         <label class="casilla"><input id="repetir" type="checkbox" checked>Hacer las repeticiones</label>
         <label class="casilla"><input id="metronomo" type="checkbox">Metrónomo</label>
-        <details class="creditos"><summary>Créditos y licencias</summary><p>Lectura de notas: uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0; modelos CC BY-SA 4.0, comprimidos a 8 bits. Textos: PP-OCR y RapidOCR (Apache 2.0). Dibujo: Verovio (LGPL 3.0). Sonidos: FluidR3Mono GM (MIT), Frank Wen y Michael Cowgill. Sintetizador: SpessaSynth (Apache 2.0). También: Pyodide (MPL 2.0), ONNX Runtime (MIT), OpenCV (Apache 2.0), NumPy (BSD) y Pillow (MIT-CMU).</p></details>
+        <details class="creditos"><summary>Créditos y licencias</summary><p>Lectura de notas: uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0; modelos CC BY-SA 4.0, comprimidos a 8 bits. Textos: PP-OCR y RapidOCR (Apache 2.0). Dibujo: Verovio (LGPL 3.0). Sonidos: FluidR3Mono GM (MIT), Frank Wen y Michael Cowgill. Sintetizador: SpessaSynth (Apache 2.0). PDF: PDF.js (Apache 2.0). También: Pyodide (MPL 2.0), ONNX Runtime (MIT), OpenCV (Apache 2.0), NumPy (BSD) y Pillow (MIT-CMU).</p></details>
       </aside>
     </div>
   </section>

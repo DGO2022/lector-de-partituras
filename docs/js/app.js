@@ -2,7 +2,8 @@ import { Lector } from '../lector/lector.js';
 import { Partitura } from './partitura.js';
 import { Tocador } from './tocador.js';
 import { INSTRUMENTOS, FAMILIAS, porId } from './instrumentos.js';
-import { reconocer, tempoDe, tituloDe } from './nombres.js';
+import { reconocer, tempoDe, tituloDe, encabezado } from './nombres.js';
+import { abrirPdf, contarPentagramas } from './pdf.js';
 
 const $ = id => document.getElementById(id);
 const raiz = new URL('..', import.meta.url);
@@ -34,20 +35,48 @@ function aLienzo(img, w, h, giro) {
   g.imageSmoothingQuality = 'high'; g.translate(c.width / 2, c.height / 2); g.rotate(giro * Math.PI / 180); g.drawImage(img, -w / 2, -h / 2, w, h); return c;
 }
 const aBlob = c => new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+const FALLAS_PDF = { pdf_clave: 'Este PDF tiene clave. Guárdalo sin clave y vuelve a cargarlo.', pdf_danado: 'Este PDF está dañado o no es un PDF. Prueba descargándolo otra vez.', pdf_error: 'No pude abrir este PDF. Revisa tu conexión y vuelve a intentar.' };
+const esPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+let pdfs = [], tandaPrevia = 0;
+// previas: { lienzo } para una foto; { pdf, n, giro, mini, pents, letras } para una página de PDF, que se dibuja en grande recién al leerla. `si`: se va a leer
 async function elegir(archivos) {
-  const fs = [...archivos].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|bmp|gif)$/i.test(f.name)); if (!fs.length) return error('Eso no es una imagen. Elige una foto JPG o PNG.');
-  previas = []; for (const f of fs) { const c = await abrirImagen(f); if (c) previas.push(c); }
-  if (!previas.length) return error('No pude abrir esa imagen. Prueba guardándola como JPG.');
+  const fs = [...archivos].filter(f => esPdf(f) || f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|bmp|gif)$/i.test(f.name)); if (!fs.length) return error('Eso no es una imagen ni un PDF. Elige una foto JPG o PNG, o un PDF.');
+  pdfs.forEach(p => p.cerrar()); pdfs = []; previas = []; let falla = ''; const mia = ++tandaPrevia; document.body.classList.add('abriendo');
+  try {
+    for (const f of fs) {
+      if (!esPdf(f)) { const c = await abrirImagen(f); if (c) previas.push({ lienzo: c, si: true }); else falla ||= 'No pude abrir esa imagen. Prueba guardándola como JPG.'; continue; }
+      try { const pdf = await abrirPdf(f); pdfs.push(pdf); for (let n = 1; n <= pdf.paginas; n++) previas.push({ pdf, n, giro: 0, si: null }); } catch (e) { console.error(e); falla = FALLAS_PDF[e.codigo] || FALLAS_PDF.pdf_error; }
+    }
+  } finally { document.body.classList.remove('abriendo'); }
+  if (mia !== tandaPrevia) return; if (!previas.length) return error(falla);
   pintarPrevias(); pantalla('previa'); (lector ??= new Lector({ aviso: avance })).preparar().catch(() => {}); // va bajando mientras miras la foto
+  mirarPaginas(mia);
 }
+// Dibuja las páginas del PDF en chico, una por una, y deja marcadas las que tienen pentagramas
+const MUCHAS = 6;
+async function mirarPaginas(mia) {
+  let conMusica = 0;
+  for (const p of previas.filter(p => p.pdf)) {
+    try { const c = await p.pdf.dibujar(p.n, 1000, 2e6); if (mia !== tandaPrevia) return; p.pents = contarPentagramas(c); p.letras = p.pents ? 0 : await p.pdf.letras(p.n).catch(() => 0); const k = Math.min(1, 480 / c.width); p.mini = aLienzo(c, c.width * k, c.height * k, 0); c.width = c.height = 0; } catch (e) { console.error(e); p.rota = true; }
+    if (mia !== tandaPrevia) return; p.texto = !p.pents && p.letras > 60; p.si ??= !p.rota && !p.texto && ++conMusica <= MUCHAS; pintarPrevias();
+  }
+}
+const elegidas = () => previas.filter(p => p.si), mirando = () => previas.some(p => p.pdf && p.si === null);
 function pintarPrevias() {
-  $('miniaturas').replaceChildren(...previas.map((c, i) => {
-    const d = document.createElement('div'); d.className = 'mini'; const im = new Image(); im.alt = 'Página ' + (i + 1); im.src = c.toDataURL('image/jpeg', 0.7); d.append(im);
-    const b = document.createElement('div'), g = document.createElement('button'), q = document.createElement('button'); g.type = q.type = 'button'; g.textContent = 'Girar'; q.textContent = 'Quitar';
-    g.onclick = () => { previas[i] = aLienzo(c, c.width, c.height, 90); pintarPrevias(); }; q.onclick = () => { previas.splice(i, 1); previas.length ? pintarPrevias() : pantalla('inicio'); };
-    b.append(g, ...(previas.length > 1 ? [q] : [])); d.append(b); return d;
+  const varias = previas.length > 1, hayPdf = previas.some(p => p.pdf);
+  $('miniaturas').replaceChildren(...previas.map((p, i) => {
+    const d = document.createElement('div'); d.className = 'mini' + (varias && p.si === false ? ' no' : ''); const c = p.lienzo || p.mini;
+    if (c) { const im = new Image(); im.alt = 'Página ' + (i + 1); p.url ??= c.toDataURL('image/jpeg', 0.7); im.src = p.url; d.append(im); } else { const e = document.createElement('p'); e.className = 'espera-mini'; e.textContent = p.rota ? 'No pude abrir esta página' : `Abriendo la página ${p.n}…`; d.append(e); }
+    const nota = p.texto ? 'Sin pentagramas' : ''; if (nota) { const e = document.createElement('span'); e.className = 'nota-mini'; e.textContent = nota; d.append(e); }
+    const b = document.createElement('div'), g = document.createElement('button'); g.type = 'button'; if (varias) { g.textContent = '↻'; g.title = 'Girar'; g.setAttribute('aria-label', `Girar la página ${i + 1}`); } else g.textContent = 'Girar'; g.disabled = !c;
+    g.onclick = () => { p.url = null; if (p.lienzo) p.lienzo = aLienzo(p.lienzo, p.lienzo.width, p.lienzo.height, 90); else { p.mini = aLienzo(p.mini, p.mini.width, p.mini.height, 90); p.giro = (p.giro + 90) % 360; } pintarPrevias(); };
+    b.append(g);
+    if (varias) { const l = document.createElement('label'), x = document.createElement('input'); l.className = 'leer-pag'; x.type = 'checkbox'; x.id = 'pag-' + i; x.checked = !!p.si; x.disabled = !!p.rota; x.onchange = () => { p.si = x.checked; pintarPrevias(); $('pag-' + i)?.focus(); }; l.append(x, `Página ${i + 1}`); b.prepend(l); }
+    d.append(b); return d;
   }));
-  $('leer').textContent = previas.length > 1 ? `Leer ${previas.length} páginas` : 'Leer partitura';
+  const n = elegidas().length; $('leer').textContent = !varias ? 'Leer partitura' : n === 1 ? 'Leer 1 página' : `Leer ${n} páginas`; $('leer').disabled = !n || mirando();
+  $('previa-titulo').textContent = varias && hayPdf ? '¿Qué páginas leo?' : '¿Se ve derecha y completa?';
+  $('previa-nota').textContent = varias ? 'Marca las páginas de una misma partitura. Se tocan una tras otra, en este orden.' : ''; $('todas').hidden = previas.length < 3; $('todas').textContent = n === previas.length ? 'No marcar ninguna' : 'Marcar todas';
 }
 function error(t) { $('fase').textContent = 'No se pudo leer'; let a = $('error'); if (!a) { a = document.createElement('p'); a.id = 'error'; a.className = 'aviso'; a.setAttribute('role', 'alert'); $('p-inicio').prepend(a); a.style.margin = '12px clamp(16px,5vw,80px)'; } a.textContent = t; a.hidden = false; pantalla('inicio'); }
 
@@ -60,26 +89,30 @@ function avance(a) {
   if (t[2] === null) $('barra').removeAttribute('value'); else $('barra').value = t[2];
 }
 async function leer() {
-  const mio = ++turno; pantalla('leyendo'); $('error')?.setAttribute('hidden', ''); pags = previas.length; try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
-  lector ??= new Lector({ aviso: avance }); const res = [], fotos = []; let tiempos = null;
+  const mio = ++turno; pantalla('leyendo'); $('error')?.setAttribute('hidden', ''); const lista = elegidas(); pags = lista.length; if (!pags) return; try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
+  lector ??= new Lector({ aviso: avance }); const res = [], fotos = [], saltadas = []; let tiempos = null;
   try {
     for (pag = 0; pag < pags; pag++) {
-      const blob = await aBlob(previas[pag]); $('foto-leyendo').src = URL.createObjectURL(blob);
-      const r = await lector.leer(blob, tiempos); if (mio !== turno) return;
-      res.push(r); tiempos = r.tiempos; fotos.push(r.foto || blob);
+      const p = lista[pag]; let c = p.lienzo; if (p.pdf) { c = await p.pdf.dibujar(p.n, 1920); if (p.giro) c = aLienzo(c, c.width, c.height, p.giro); }
+      const blob = await aBlob(c); if (p.pdf) c.width = c.height = 0; if (mio !== turno) return; $('foto-leyendo').src = URL.createObjectURL(blob);
+      let r; try { r = await lector.leer(blob, tiempos); } catch (e) { if (e.codigo !== 'sin_pentagramas' || pags === 1) throw e; if (mio !== turno) return; saltadas.push(previas.indexOf(p) + 1); continue; }
+      if (mio !== turno) return; res.push(r); tiempos = r.tiempos; fotos.push(r.foto || blob);
     }
-    await abrir({ xml: null, res, fotos });
+    if (!res.length) throw Object.assign(new Error('nada'), { codigo: 'sin_pentagramas' });
+    await abrir({ xml: null, res, fotos, pdf: lista.some(p => p.pdf), saltadas });
   } catch (e) {
     if (mio !== turno) return; console.error(e); if (!e.codigo) { lector?.cerrar(); lector = null; }
-    error(e.codigo === 'sin_pentagramas' ? 'No encontré pentagramas en la foto. Prueba más de cerca, de frente y con buena luz.' : /memory|alloc|OOM/i.test(e.message) ? 'A tu dispositivo le faltó memoria. Cierra otras pestañas o prueba en una computadora.' : 'Algo falló al leer. Revisa tu conexión y vuelve a intentar.');
+    error(e.codigo === 'sin_pentagramas' ? (lista.some(p => p.pdf) ? 'No encontré pentagramas en esas páginas. Marca las que tienen notas.' : 'No encontré pentagramas en la foto. Prueba más de cerca, de frente y con buena luz.') : /memory|alloc|OOM/i.test(e.message) ? 'A tu dispositivo le faltó memoria. Cierra otras pestañas o prueba en una computadora.' : 'Algo falló al leer. Revisa tu conexión y vuelve a intentar.');
   } finally { if (mio === turno) soltarPantalla(); }
 }
 
 // ---------- instrumentos ----------
-function armarFilas(nombres) {
+function armarFilas(nombres, arriba) {
   const rs = E.part.renglones(), filas = []; let vistos = 0;
   for (const r of rs) { let f = filas.find(x => x.parte === r.parte); if (!f) filas.push(f = { parte: r.parte, pents: [], clave: r.clave, doble: r.doble }); f.pents.push(r.pent); }
   const simples = filas.filter(f => !f.doble).length, hayPiano = filas.some(f => f.doble), claves = filas.map(f => f.clave).join('');
+  // En la hoja de un solo músico el nombre va arriba, como título, y no al lado del pentagrama
+  if (filas.length === 1 && !(nombres?.[0] && reconocer(nombres[0]))) nombres = [encabezado(arriba || [])];
   filas.forEach((f, i) => {
     const r = nombres?.[i] && reconocer(nombres[i]); f.volumen = 0.8; f.callada = f.solo = false;
     if (r) { vistos++; f.inst = r.id; f.tr = r.id === 'tenor' && f.clave !== 'G' ? 0 : r.tr; f.num = r.num; f.leido = nombres[i]; return; }
@@ -112,10 +145,10 @@ async function cambioFilas(dibujar = true) {
 }
 
 // ---------- abrir una partitura leída ----------
-async function abrir({ xml, res, fotos, filas, bpm, titulo, origen }) {
+async function abrir({ xml, res, fotos, filas, bpm, titulo, origen, pdf, saltadas }) {
   E.part = xml ? new Partitura(xml) : Partitura.unir(res.map(r => r.xml)); E.fotos = fotos; E.elegida = null; toca.pausar(); toca.pos = 0;
-  E.sueltos = !!res?.some(r => r.sueltos);
-  if (filas) { E.filas = filas; E.origen = origen || ''; } else armarFilas(res[0].textos?.nombres);
+  E.sueltos = !!res?.some(r => r.sueltos); E.pdf = !!pdf; E.saltadas = saltadas || []; $('v-foto').textContent = E.pdf ? 'Tu PDF' : 'Tu foto';
+  if (filas) { E.filas = filas; E.origen = origen || ''; } else armarFilas(res[0].textos?.nombres, res[0].textos?.arriba);
   const arriba = res?.[0].textos?.arriba || [], c = E.part.compilar(), te = tempoDe(arriba);
   E.titulo = titulo ?? tituloDe(arriba); E.bpm = bpm || (te?.bpm || 90) * (te?.de === 'número' && !(c.pulso === 2 && te.bpm >= 120) ? c.pulso : 1);
   $('titulo').value = E.titulo; $('titulo').placeholder = 'Ponle un título'; toca.velocidad(E.bpm, 1);
@@ -130,7 +163,11 @@ function compilar() {
   E.comp.eventos = E.comp.eventos.filter(e => e.pista >= 0); E.porInicio = E.comp.eventos; E.lugares = E.part.lugares();
   pistas(); toca.cargar(E.comp); toca.pos = Math.min(toca.pos, E.comp.total);
   const d = new Set(E.comp.dudosos.map(x => x.compas)).size, a = $('aviso');
-  a.hidden = !d && !E.part.distintas && !E.sueltos; a.textContent = E.sueltos ? 'No pude juntar los pentagramas que suenan a la vez, así que suenan uno tras otro. Prueba con una foto más nítida y de frente.' : E.part.distintas ? 'Las páginas no tienen la misma cantidad de partes; revisa que sean de la misma obra.' : d === 1 ? 'Hay un compás en amarillo que no cuadra. Toca una nota para corregirla.' : `Hay ${d} compases en amarillo que no cuadran. Ahí puede haber errores: toca una nota para corregirla.`;
+  a.hidden = !d && !E.part.distintas && !E.sueltos; if (!a.hidden) a.textContent = E.sueltos ? 'No pude juntar los pentagramas que suenan a la vez, así que suenan uno tras otro. Prueba con una foto más nítida y de frente.' : E.part.distintas ? 'Las páginas no tienen la misma cantidad de partes; revisa que sean de la misma obra.' : d === 1 ? 'Hay un compás en amarillo que no cuadra. Toca una nota para corregirla.' : `Hay ${d} compases en amarillo que no cuadran. Ahí puede haber errores: toca una nota para corregirla.`;
+  if (E.saltadas?.length) { a.textContent = (a.hidden ? '' : a.textContent + ' ') + (E.saltadas.length === 1 ? `Salté la página ${E.saltadas[0]}: no tiene pentagramas.` : `Salté las páginas ${E.saltadas.join(', ')}: no tienen pentagramas.`); a.hidden = false; }
+  // Si la música tarda en entrar, se dice: parece que no suena
+  const p = E.comp.eventos[0]?.t ?? 0, seg = Math.round(p / toca.porSeg), k = E.comp.compases.findIndex(c => c.t + c.largo > p + 1e-6), z = $('silencio');
+  z.hidden = seg < 4; if (!z.hidden) { $('silencio-texto').textContent = `Empieza con ${k === 1 ? 'un compás' : k + ' compases'} de silencio (${seg} segundos).`; z.dataset.t = E.comp.compases[k].t; $('saltar').textContent = `Ir al compás ${E.comp.compases[k].i + 1}`; }
   reloj();
 }
 
@@ -163,9 +200,11 @@ function vista(v) { E.vista = v; $('v-notas').setAttribute('aria-selected', v ==
 // ---------- seguir la música ----------
 let ultimos = new Set(), dibujado = -1, compasAqui = -1, arrastra = false;
 const min = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// ¿No suena nada ahora ni en lo que queda del compás?
+function callado(p) { if (!toca.sonando) return false; const c = E.comp.compases.findLast(c => c.t <= p + 1e-4); return !!c && !E.comp.eventos.some(e => e.t < c.t + c.largo - 1e-4 && e.t + (e.lleno ?? e.dur) > p); }
 function reloj() {
   const p = toca.ahora(), c = E.comp?.compases || []; if (!E.comp) return; let k = 0; while (k + 1 < c.length && c[k + 1].t <= p + 1e-4) k++;
-  $('t-compas').textContent = `Compás ${(c[k]?.i ?? 0) + 1} de ${E.comp.medidas}`; $('t-resto').textContent = `${min(p / toca.porSeg)} / ${min(E.comp.total / toca.porSeg)}`;
+  $('t-compas').textContent = `Compás ${(c[k]?.i ?? 0) + 1} de ${E.comp.medidas}` + (callado(p) ? ' · en silencio' : ''); $('t-resto').textContent = `${min(p / toca.porSeg)} / ${min(E.comp.total / toca.porSeg)}`;
   if (!arrastra) $('tiempo').value = E.comp.total ? p / E.comp.total * 1000 : 0; return c[k]?.i ?? 0;
 }
 function cuadro(forzar) {
@@ -214,7 +253,7 @@ async function corregir(que) {
 
 // ---------- guardar ----------
 const bd = () => new Promise((a, b) => { const r = indexedDB.open('lector-de-partituras', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => a(r.result); r.onerror = () => b(r.error); });
-let espera; function guardarLocal() { clearTimeout(espera); espera = setTimeout(async () => { try { const d = await bd(), t = d.transaction('d', 'readwrite'); t.objectStore('d').put({ xml: E.part.xml(), fotos: E.fotos, filas: E.filas, bpm: E.bpm, titulo: E.titulo, origen: E.origen }, 'ultima'); } catch { /* sin memoria local */ } }, 400); }
+let espera; function guardarLocal() { clearTimeout(espera); espera = setTimeout(async () => { try { const d = await bd(), t = d.transaction('d', 'readwrite'); t.objectStore('d').put({ xml: E.part.xml(), fotos: E.fotos, filas: E.filas, bpm: E.bpm, titulo: E.titulo, origen: E.origen, pdf: E.pdf }, 'ultima'); } catch { /* sin memoria local */ } }, 400); }
 const ultima = async () => { try { const d = await bd(); return await new Promise(a => { const r = d.transaction('d').objectStore('d').get('ultima'); r.onsuccess = () => a(r.result); r.onerror = () => a(null); }); } catch { return null; } };
 async function descargar() {
   const w = E.part.doc.querySelector('work-title'); if (w) w.textContent = E.titulo; const nombre = (E.titulo || 'partitura').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + '.musicxml', datos = E.part.xml();
@@ -224,7 +263,9 @@ async function descargar() {
 
 // ---------- botones ----------
 $('archivo').onchange = e => { elegir(e.target.files); e.target.value = ''; };
-$('leer').onclick = leer; $('cancelar').onclick = () => pantalla('inicio'); $('parar').onclick = () => { turno++; soltarPantalla(); pantalla('inicio'); lector?.cerrar(); lector = null; };
+$('leer').onclick = leer; $('todas').onclick = () => { const t = previas.some(p => !p.si && !p.rota); previas.forEach(p => { p.si = t && !p.rota; }); pintarPrevias(); };
+$('saltar').onclick = () => { toca.ir(+$('silencio').dataset.t); $('silencio').hidden = true; if (!toca.sonando) play(); else cuadro(true); };
+ $('cancelar').onclick = () => pantalla('inicio'); $('parar').onclick = () => { turno++; soltarPantalla(); pantalla('inicio'); lector?.cerrar(); lector = null; };
 $('inicio').onclick = $('otra').onclick = () => { pantalla('inicio'); $('seguir').hidden = !E.part; };
 $('guardar').title = 'Guarda un archivo MusicXML, que se abre en MuseScore y otros programas'; $('guardar').onclick = descargar;
 $('seguir').onclick = async () => { if (E.part) { pantalla('tocar'); cuadro(true); return; } const u = await ultima(); if (u) abrir(u); };

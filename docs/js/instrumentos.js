@@ -15,6 +15,7 @@ export const INSTRUMENTOS = [
   { id: 'contrabajo', nombre: 'Contrabajo', gm: 43, f: 1, tr: -12, n: 'contrabajo|contrabajos|contrabass|contrabasso|contrabassi|contrebasse|kontrabass|double bass|string bass|cb|kb|db|bassi' },
   { id: 'cuerdas', nombre: 'Cuerdas (grupo)', gm: 48, f: 1, n: 'cuerdas|strings|archi|streicher|cordes|str' },
   { id: 'guitarra', nombre: 'Guitarra', gm: 24, f: 2, tr: -12, n: 'guitarra|guitar|chitarra|gitarre|guitare|guit|gtr|classical guitar|guitarra clasica|acoustic guitar' },
+  { id: 'charango', nombre: 'Charango', gm: 24, f: 2, n: 'charango|charangos|char|ronroco' },
   { id: 'guitarra-electrica', nombre: 'Guitarra eléctrica', gm: 27, f: 2, tr: -12, n: 'guitarra electrica|electric guitar|e guitar|e gitarre|elec gtr|e gtr' },
   { id: 'bajo', nombre: 'Bajo eléctrico', gm: 33, f: 2, tr: -12, n: 'bajo electrico|electric bass|bass guitar|e bass|bajo guitarra' },
   { id: 'arpa', nombre: 'Arpa', gm: 46, f: 2, n: 'arpa|harp|harfe|harpe|hp|hrp' },

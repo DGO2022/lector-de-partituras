@@ -1,6 +1,6 @@
 # Lector de partituras
 
-Página web que lee la foto de una partitura y la toca con sus instrumentos. Todo corre en el
+Página web que lee la foto o el PDF de una partitura y la toca con sus instrumentos. Todo corre en el
 navegador: no hay servidor y la foto no sale del aparato.
 
 ## Probar en tu computadora
@@ -37,7 +37,8 @@ tablatura ni batería. Lo que falle se corrige tocando la nota.
    compases que no cuadran y permite corregir.
 4. `docs/js/tocador.js` toca con SpessaSynth; hay un archivo de sonido por instrumento en `docs/sonidos`.
    `docs/js/reloj-audio.js` pone al sintetizador en hora con el metrónomo.
-5. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
+5. `docs/js/pdf.js` abre los PDF con PDF.js y dibuja solo las páginas elegidas.
+6. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
 
 ## Rehacer los archivos pesados
 
@@ -56,6 +57,7 @@ tablatura ni batería. Lo que falle se corrige tocando la nota.
 | FluidR3Mono GM (sonidos) | MIT |
 | SpessaSynth | Apache 2.0 |
 | Verovio | LGPL 3.0 |
+| PDF.js | Apache 2.0 |
 | Pyodide / ONNX Runtime | MPL 2.0 / MIT |
 | OpenCV, NumPy, Pillow | Apache 2.0, BSD, MIT-CMU |
 

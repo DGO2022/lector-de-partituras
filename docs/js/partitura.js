@@ -12,6 +12,8 @@ export class Partitura {
   _abrir(xml) {
     this.doc = new DOMParser().parseFromString(xml, 'application/xml');
     if (this.doc.querySelector('parsererror')) throw new Error('No se pudo abrir la partitura');
+    // Los silencios de varios compases se dibujan compás por compás; juntos, la sombra que marca el compás se adelantaba
+    for (const e of [...this.doc.querySelectorAll('measure-style > multiple-rest')]) e.parentNode.remove();
     this.partes = [...this.doc.querySelectorAll('score-partwise > part')];
     let n = 0; for (const e of this.doc.querySelectorAll('note')) { const id = e.getAttribute('id'); if (id) n = Math.max(n, +id.slice(1) || 0); }
     for (const e of this.doc.querySelectorAll('note')) if (!e.getAttribute('id')) e.setAttribute('id', 'n' + (++n));

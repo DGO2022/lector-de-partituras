@@ -20,6 +20,7 @@ button:hover{border-color:var(--vino-t)}
 .grande{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:10px 28px;background:var(--laton);color:#2a1a00;border-color:transparent;font-size:18px;font-weight:700}
 .grande input{position:absolute;opacity:0;width:1px;height:1px}
 .grande:hover{background:#ffc94d}
+button:disabled{opacity:.5;cursor:default}
 .linea{min-height:54px;background:none;color:inherit;border-color:currentColor}
 .enlace{background:none;border:0;padding:8px 0;text-decoration:underline;text-underline-offset:4px;color:inherit}
 #adorno{width:100%;display:block}
@@ -33,6 +34,14 @@ button:hover{border-color:var(--vino-t)}
 .mini:not(:only-child){width:min(46%,240px)}
 .mini img{max-width:100%;max-height:56vh;display:block}
 .mini div{position:absolute;inset:auto 8px 8px;display:flex;gap:8px;justify-content:space-between}
+.mini.no img{opacity:.35}.mini.no{border-style:dashed}
+.espera-mini{padding:90px 16px 110px;margin:0;color:#5b4d50}
+.nota-mini{position:absolute;top:8px;left:8px;background:#fff3cf;color:#4a3500;padding:3px 10px;border-radius:999px;font-size:14px}
+.leer-pag{display:flex;align-items:center;gap:8px;flex:1;color:#1f1417;padding:6px 4px;min-height:44px;cursor:pointer;white-space:nowrap}.leer-pag input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--vino)}
+.mini:not(:only-child) div{position:static;width:100%;background:#fff;padding:4px 6px;align-self:end}.mini:not(:only-child) img{max-height:44vh}.mini:not(:only-child) button{font-size:20px;padding:4px 12px;border-color:var(--raya)}
+#previa-nota:empty{display:none}
+#silencio .enlace{padding:0 0 0 6px;min-height:0;font-weight:600}
+.abriendo #archivo+*,.abriendo .grande{opacity:.7;cursor:progress}
 .mini button{background:#fff;color:#1f1417;padding:6px 12px}
 #p-leyendo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}
 .lamina{position:relative;overflow:hidden;border-radius:8px;border:1px solid var(--raya);justify-self:end}

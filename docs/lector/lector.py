@@ -139,6 +139,7 @@ staff_parsing_tromr.inference = _Tromr()
 for _ruta in (number_recognition.model_path,):  # homr mira si el archivo existe
     if not os.path.exists(_ruta):
         try:
+            os.makedirs(os.path.dirname(_ruta), exist_ok=True)
             open(_ruta, "wb").close()
         except OSError:
             pass

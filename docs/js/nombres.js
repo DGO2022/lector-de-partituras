@@ -27,6 +27,7 @@ function afinacion(t, id) {
   if (m[2]) s += /sost|sharp/.test(m[2]) ? 1 : -1;
   else if (m[1] === 'b' && /klar|horn|trompet/.test(t)) s = 10; // en alemán, B es si bemol
   s = (s + 12) % 12;
+  if (id === 'quena') return 0; // «en Sol» dice su tamaño; se escribe como suena
   if (id === 'corno') return s === 0 ? -12 : s - 12;                       // el corno suena por debajo
   if (id === 'clarinete' || id === 'trompeta') return s === 0 ? 0 : s > 5 ? s - 12 : s; // en re y mi♭ suenan arriba
   if (id.startsWith('saxo') || id === 'clarinete-bajo') return porId[id].tr;
@@ -34,6 +35,7 @@ function afinacion(t, id) {
 }
 
 export function reconocer(texto) {
+  const sin = texto.replace(/\([^)]*\)?/g, ' '); if (sin !== texto && limpiar(sin)) { const r = reconocer(sin); if (r) return r; } // «Quena en Sol (o flauta)» es una quena
   const t = limpiar(texto); if (!t) return null;
   const sinClave = t.replace(/\b(?:in|en|em)\s+(sol|do|re|mi|fa|la|si|[a-h])\s?(b|es|flat|bemol|sostenido|sharp)?\b/, ' ').replace(/^(si|mi|la|[a-h])\s?(b|flat|bemol)\s/, ' ').replace(/\b[a-h]\s?(b|flat)$/, ' ');
   const pal = sinClave.split(' ').filter(p => p && !/^(\d+|i{1,3}|iv|vi{0,3}|solo|soli|div|1st|2nd|3rd|er|do|y|and|et|e|und)$/.test(p) || p === 'e');
@@ -69,4 +71,10 @@ export function tituloDe(renglones) {
   const c = renglones.filter(r => (r.t.match(/\p{L}/gu) || []).length >= 4 && r.conf > 0.75 && !/copyright|=|©|public domain|www\./i.test(r.t) && !(limpiar(r.t).split(' ').length < 3 && reconocer(r.t)) && !(limpiar(r.t).split(' ').length < 3 && limpiar(r.t).split(' ').some(p => TEMPOS[p])));
   c.sort((a, b) => (b.alto - Math.abs(b.x - 0.5) * 2) - (a.alto - Math.abs(a.x - 0.5) * 2));
   return c[0] && c[0].alto > 1.3 ? c[0].t : '';
+}
+
+// El instrumento escrito como encabezado («Violines I», «Quena en Sol»): empieza el renglón y va a la izquierda
+export function encabezado(renglones) {
+  const c = renglones.filter(r => r.x < 0.5 && r.conf > 0.7 && limpiar(r.t).split(' ').length <= 6 && reconocer(limpiar(r.t).split(' ')[0].length > 2 ? r.t.trim().split(/\s+/)[0] : ''));
+  return c.sort((a, b) => b.alto - a.alto)[0]?.t || '';
 }
