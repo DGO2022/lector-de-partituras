@@ -6,6 +6,15 @@ Página web que lee una partitura y la toca con sus instrumentos. Acepta un PDF 
 páginas de una partitura larga se ponen en orden y suenan como una sola obra. Todo corre en el
 navegador: no hay servidor y la partitura no sale del aparato.
 
+## Instalarlo en el celular
+
+En Android, ábrelo en Chrome y toca **Instalar como aplicación** en la portada, o en el menú de los tres
+puntos elige **Agregar a la pantalla principal**. Queda con su ícono, a pantalla completa y con una
+animación corta al abrir. Los cambios que publiques se ven al volver a abrirlo.
+
+Ya instalado, guarda en segundo plano unos 16 MB y desde ahí abre, lee PDF y toca sin internet. Para leer
+fotos sin internet hay que haber leído una antes con conexión: ahí baja los 140 MB del lector.
+
 ## Probar en tu computadora
 
 ```bash
@@ -52,6 +61,10 @@ corrige tocando la nota. Falta probarla en más celulares, y con PDF de programa
    `docs/js/reloj-audio.js` pone al sintetizador en hora con el metrónomo.
 6. `docs/js/pdf.js` abre los PDF con PDF.js y dibuja solo las páginas elegidas.
 7. `docs/js/nombres.js` e `instrumentos.js` pasan de “Clarinet in B♭” a clarinete que suena un tono abajo.
+
+8. `docs/manifest.webmanifest` y `docs/sw.js` permiten instalarlo. `sw.js` pide siempre el código a la red
+   y guarda una copia para cuando no hay. Lo pesado (`vendor` y `sonidos`) lo guarda al usarlo: si
+   cambias algo en esas carpetas, sube el número de `PESADO` en `sw.js`.
 
 ## Rehacer los archivos pesados
 

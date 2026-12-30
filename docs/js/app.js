@@ -17,7 +17,15 @@ function pantalla(n) {
   for (const p of ['inicio', 'previa', 'leyendo', 'tocar']) $('p-' + p).hidden = p !== n;
   $('barra-alta').hidden = n === 'inicio'; $('transporte').hidden = $('acciones').hidden = n !== 'tocar'; if (n !== 'tocar') { $('editor').hidden = true; toca.pausar(); boton(); }
   document.body.dataset.pantalla = n; scrollTo(0, 0);
+  // El botón Atrás del celular regresa al inicio en vez de cerrar la aplicación
+  if (volviendo || dentro === (n !== 'inicio')) return; if (dentro) { dentro = false; volviendo = true; history.back(); } else entrar();
 }
+let dentro = false, volviendo = false; const entrar = () => { dentro = true; history.pushState({ dentro }, ''); }; history.scrollRestoration = 'manual';
+addEventListener('popstate', () => {
+  if (volviendo) { volviendo = false; if ($('p-inicio').hidden) entrar(); return; }
+  if (!dentro) return; dentro = false;
+  if (!$('editor').hidden) { cerrarEditor(); entrar(); } else if (!$('p-leyendo').hidden) $('parar').click(); else $('inicio').click();
+});
 const NS = 'http://www.w3.org/2000/svg';
 const crear = (tag, props = {}, ...dentro) => { const e = Object.assign(document.createElement(tag), props); e.append(...dentro); return e; };
 const trazo = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -127,7 +135,7 @@ let urlHoja = ''; const mostrarHoja = blob => { URL.revokeObjectURL(urlHoja); $(
 function pintarTira(lista) { $('tira').hidden = lista.length < 2; $('tira').replaceChildren(...lista.map((p, i) => crear('li', {}, p.url ? crear('img', { src: p.url, alt: '' }) : '', crear('span', { textContent: i + 1 })))); }
 function marcarTira() { [...$('tira').children].forEach((li, i) => { li.className = i < pag ? 'leida' : i === pag ? 'ahora' : ''; if (i === pag) $('tira').scrollLeft = li.offsetLeft - 80; }); }
 async function leer() {
-  const mio = ++turno, lista = elegidas(); pags = lista.length; if (!pags) return; pag = 0; callarError(); pintarTira(lista); $('foto-leyendo').src = ''; pantalla('leyendo'); try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
+  const mio = ++turno, tanda = tandaPrevia, lista = elegidas(); pags = lista.length; if (!pags) return; pag = 0; callarError(); pintarTira(lista); $('foto-leyendo').src = ''; pantalla('leyendo'); try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* no hace falta */ }
   const res = [], fotos = [], saltadas = [], numeros = []; let tiempos = null;
   try {
     if (lista.some(p => p.sim) && lista.every(p => p.pdf && !p.giro && (p.sim || !p.pents))) return await leerDirecto(lista, mio);
@@ -140,7 +148,7 @@ async function leer() {
       if (mio !== turno) return; res.push(r); numeros.push(previas.indexOf(p) + 1); tiempos = r.tiempos; fotos.push(r.foto || blob);
     }
     if (!res.length) throw Object.assign(new Error('nada'), { codigo: 'sin_pentagramas' });
-    await abrir({ xml: null, res, fotos, pdf: lista.some(p => p.pdf), saltadas, numeros }); soltarPrevias();
+    await abrir({ xml: null, res, fotos, pdf: lista.some(p => p.pdf), saltadas, numeros }); if (tanda === tandaPrevia) soltarPrevias();
   } catch (e) {
     if (mio !== turno) return; console.error(e); if (!e.codigo) { lector?.cerrar(); lector = null; }
     error(e.codigo === 'sin_pentagramas' ? (lista.some(p => p.pdf) ? 'No encontré pentagramas en esas páginas. Marca las que tienen notas.' : pags > 1 ? 'No encontré pentagramas en esas imágenes. Prueba con fotos más de cerca, de frente y con buena luz.' : 'No encontré pentagramas en la imagen. Prueba con una foto más de cerca, de frente y con buena luz.') : /memory|alloc|OOM/i.test(e.message) ? 'A tu dispositivo le faltó memoria. Cierra otras pestañas o prueba en una computadora.' : 'Algo falló al leer. Revisa tu conexión y vuelve a intentar.');
@@ -149,7 +157,7 @@ async function leer() {
 
 // PDF hecho con un programa de partituras: las notas vienen escritas en el archivo y no hay que adivinarlas en la imagen
 async function leerDirecto(lista, mio) {
-  const fotos = [], hojas = [], saltadas = [];
+  const tanda = tandaPrevia, fotos = [], hojas = [], saltadas = [];
   for (pag = 0; pag < pags; pag++) {
     const p = lista[pag]; if (!p.sim) { saltadas.push(previas.indexOf(p) + 1); continue; }
     marcarTira(); $('fase').textContent = 'Leyendo las notas del PDF' + (pags > 1 ? ` (página ${pag + 1} de ${pags})` : ''); $('detalle').textContent = 'Este PDF trae las notas escritas, así que es rápido.'; $('barra').value = (pag + 0.5) / pags;
@@ -158,7 +166,7 @@ async function leerDirecto(lista, mio) {
   }
   const r = leerSimbolos(hojas, { reconocer, encabezado });
   await abrir({ xml: r.xml, nombres: r.partes, arriba: r.arriba, bpm: r.bpm, marcos: r.marcos, juntas: r.sueltas, fotos, pdf: true, saltadas });
-  soltarPrevias(); // ya no hacen falta y ocupan memoria
+  if (tanda === tandaPrevia) soltarPrevias(); // ya no hacen falta y ocupan memoria; si mientras dibujaba se eligieron otras, esas se quedan
 }
 
 // ---------- instrumentos ----------
@@ -375,5 +383,22 @@ addEventListener('keydown', e => {
 for (const t of ['dragover', 'drop']) addEventListener(t, e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); if (t === 'drop' && $('p-leyendo').hidden) elegir(e.dataTransfer.files); });
 addEventListener('paste', e => { const fs = [...e.clipboardData?.files || []]; if (fs.length && $('p-leyendo').hidden) { e.preventDefault(); elegir(fs); } });
 let anchoAntes = innerWidth, mt; addEventListener('resize', () => { if (Math.abs(innerWidth - anchoAntes) < 40 || $('p-tocar').hidden) return; anchoAntes = innerWidth; clearTimeout(mt); mt = setTimeout(pintarNotas, 250); });
+
+// ---------- como aplicación ----------
+const instalada = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, desde = Date.now(); let invitar = null;
+$('entrada').onclick = () => document.documentElement.classList.remove('entra'); $('entrada').onanimationend = e => { if (e.animationName === 'sale') $('entrada').onclick(); };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invitar = e; $('instalar').hidden = false; }); addEventListener('appinstalled', () => { invitar = null; $('instalar').hidden = true; });
+$('instalar').onclick = async () => { const i = invitar; invitar = null; $('instalar').hidden = true; await i?.prompt(); };
+if (instalada) navigator.storage?.persist?.().catch(() => {}); // que el celular no borre el lector ya bajado
+if (navigator.serviceWorker && document.querySelector('link[rel=manifest]')) addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.warn); });
+// Ya instalada, va guardando de a poco lo que falta para abrir, leer PDF y tocar sin internet: unos 16 MB. Los 140 MB de leer fotos bajan recién al leer la primera
+async function guardarParaSinRed() {
+  if (navigator.connection?.saveData || !navigator.onLine) return; await navigator.serviceWorker.ready;
+  const rutas = ['verovio/verovio.mjs', 'verovio/verovio-module.mjs', 'spessasynth/spessasynth.js', 'spessasynth/spessasynth_processor.min.js', 'pdfjs/pdf.min.mjs', 'pdfjs/pdf.worker.min.mjs', 'pdfjs/wasm/qcms_bg.wasm'].map(r => 'vendor/' + r).concat([...new Set(INSTRUMENTOS.map(i => i.gm))].map(g => `sonidos/${g}.sf3`));
+  for (const r of rutas) { const u = new URL(r, raiz).href; if (!await caches.match(u)) await (await fetch(u)).arrayBuffer(); }
+}
+if (instalada && navigator.serviceWorker) setTimeout(() => guardarParaSinRed().catch(() => {}), 6000);
+// Una aplicación puede quedar abierta días: si vuelve al inicio después de un rato, se carga de nuevo para traer lo último
+document.addEventListener('visibilitychange', () => { if (instalada && !document.hidden && !$('p-inicio').hidden && navigator.onLine && Date.now() - desde > 3 * 3600e3) location.reload(); });
 document.body.dataset.pantalla = 'inicio'; ultima().then(u => { $('seguir').hidden = !u; });
 Object.assign(window, { lectorDePartituras: { E, toca, abrir } });
