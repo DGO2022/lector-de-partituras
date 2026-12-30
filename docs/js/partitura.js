@@ -1,5 +1,6 @@
 // La partitura leída. El documento MusicXML es la única verdad: corregir una nota cambia
 // el documento, y de él salen el dibujo y el sonido.
+import { reconocer } from './nombres.js';
 const PASO = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, LETRAS = 'CDEFGAB';
 const TIPOS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
 const FUERZA = { pppp: 28, ppp: 34, pp: 44, p: 56, mp: 68, mf: 80, f: 96, ff: 110, fff: 120, ffff: 126, sf: 104, sfz: 106, fz: 104, rfz: 100, fp: 84, sfp: 84 };
@@ -8,6 +9,19 @@ const txt = (e, t) => hijo(e, t)?.textContent ?? null;
 const tono = e => hijo(e, 'pitch') || hijo(e, 'unpitched'); // las de percusión no tienen tono, pero sí altura escrita
 const paso = p => txt(p, 'step') || txt(p, 'display-step') || 'B', octava = p => num(p, p.tagName === 'pitch' ? 'octave' : 'display-octave', 4);
 const num = (e, t, d = 0) => { const v = parseFloat(txt(e, t)); return Number.isFinite(v) ? v : d; };
+
+// ¿Son la misma parte en dos páginas? 3: mismo nombre; 1: misma clave; negativo: no
+function parecidas(a, b) {
+  if (a.doble !== b.doble) return -2; const x = a.nombre && reconocer(a.nombre), y = b.nombre && reconocer(b.nombre);
+  if (x && y) return x.id !== y.id ? -2 : x.num === y.num ? 3 : x.num && y.num ? -1 : 2; return a.clave === b.clave ? 1 : -0.5;
+}
+// A qué parte de la obra corresponde cada parte de una página, sin cambiar el orden; -1 si es nueva
+function casarPartes(obra, un) {
+  const n = obra.length, m = un.length, igual = un.map((_, i) => i); if (n === m && un.every((u, i) => parecidas(obra[i], u) > -1)) return igual;
+  const D = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0)), Q = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0)); for (let j = 1; j <= m; j++) { D[0][j] = -j; Q[0][j] = 2; }
+  for (let i = 1; i <= n; i++) for (let j = 0; j <= m; j++) { D[i][j] = D[i - 1][j]; if (!j) continue; const d = D[i - 1][j - 1] + parecidas(obra[i - 1], un[j - 1]); if (d >= D[i][j]) { D[i][j] = d; Q[i][j] = 1; } if (D[i][j - 1] - 1 > D[i][j]) { D[i][j] = D[i][j - 1] - 1; Q[i][j] = 2; } }
+  const r = Array(m).fill(-1); for (let i = n, j = m; j > 0;) { if (Q[i][j] === 2) j--; else { if (Q[i][j] === 1) r[--j] = i - 1; i--; } } return r;
+}
 
 export class Partitura {
   constructor(xml) { this.pila = []; this._abrir(xml); }
@@ -24,22 +38,48 @@ export class Partitura {
   nota(id) { this._mapa ??= new Map([...this.doc.querySelectorAll('note')].map(e => [e.getAttribute('id'), e])); return this._mapa.get(id); }
   xml() { return new XMLSerializer().serializeToString(this.doc); }
 
-  // Une varias páginas: los compases de cada una siguen a los de la anterior, parte por parte
-  static unir(xmls) {
-    const ps = xmls.map(x => new DOMParser().parseFromString(x, 'application/xml')), base = ps[0];
+  // Une varias páginas: los compases de cada una siguen a los de la anterior, parte por parte. `nombres[i]`: los que se leyeron en la página i.
+  // Si una página trae menos partes (se esconden los instrumentos que callan), cada una se busca por su nombre o por su clave
+  static unir(xmls, nombres = []) {
+    const ps = xmls.map(x => new DOMParser().parseFromString(x, 'application/xml')), hijas = (d, q) => [...d.querySelectorAll(q)];
     ps.forEach((d, pag) => { for (const w = d.createTreeWalker(d, NodeFilter.SHOW_COMMENT); w.nextNode();) { const c = w.currentNode; if (/imgpos/.test(c.data)) c.data = c.data.trim() + `, ${pag} `; } });
-    const partes = d => [...d.querySelectorAll('score-partwise > part')];
-    let distintas = false;
-    for (const d of ps.slice(1)) {
-      const a = partes(base), b = partes(d); if (a.length !== b.length) distintas = true;
-      const cuantos = Math.max(0, ...b.map(p => p.children.length));
-      a.forEach((pa, i) => {
-        let k = pa.children.length;
-        if (b[i]) for (const m of [...b[i].children]) { m.setAttribute('number', ++k); pa.appendChild(base.importNode(m, true)); }
-        else for (let j = 0; j < cuantos; j++) { const m = base.createElement('measure'); m.setAttribute('number', ++k); pa.appendChild(m); }
+    const pags = ps.map((d, i) => { const sp = hijas(d, 'part-list > score-part'); return hijas(d, 'score-partwise > part').map((e, k) => ({ e, sp: sp[k], nombre: nombres[i]?.[k] || '', clave: txt(e.querySelector('clef') || e, 'sign') || 'G', doble: hijas(e, 'staves').some(x => +x.textContent === 2) })); });
+    const ib = pags.reduce((m, p, i) => p.length > pags[m].length ? i : m, 0), base = ps[ib], obra = pags[ib].map(p => ({ ...p })), casas = [], distintas = [];
+    pags.forEach((un, i) => {
+      if (i === ib) { casas[i] = un.map((_, k) => k); return; }
+      const casa = casas[i] = casarPartes(obra, un), seguras = un.every((u, j) => casa[j] >= 0 && parecidas(obra[casa[j]], u) >= 2);
+      un.forEach((u, j) => {
+        if (casa[j] < 0) { const sig = casa.find((v, q) => q > j && v >= 0), k = j ? casa[j - 1] + 1 : sig ?? obra.length; obra.splice(k, 0, { ...u, nueva: true }); for (const c of casas) c?.forEach((v, q) => { if (v >= k && !(c === casa && q === j)) c[q]++; }); casa[j] = k; } else if (u.nombre.length > obra[casa[j]].nombre.length && reconocer(u.nombre)) obra[casa[j]].nombre = u.nombre;
       });
-    }
-    const p = new Partitura(new XMLSerializer().serializeToString(base)); p.distintas = distintas; return p;
+      if (!seguras && un.length !== pags[ib].length) distintas.push(i);
+    });
+    const lista = base.querySelector('part-list'), raiz = base.querySelector('score-partwise');
+    const medidas = pags.map(un => un.map(u => [...u.e.children].filter(m => m.tagName === 'measure'))), cuantos = medidas.map(m => Math.max(0, ...m.map(x => x.length)));
+    const que = e => e.tagName + (e.getAttribute('number') || 1), valor = e => [...e.children].map(h => h.tagName + h.textContent.trim()).join();
+    const tiempos = medidas.map((ms, i) => Array.from({ length: cuantos[i] }, (_, n) => { for (const p of ms) for (const e of p[n]?.children || []) if (e.tagName === 'attributes' && hijo(e, 'time')) return hijo(e, 'time').cloneNode(true); return null; }));
+    obra.forEach((o, q) => {
+      const parte = o.nueva ? base.importNode(o.e, false) : o.e, sp = o.nueva ? base.importNode(o.sp, true) : o.sp; if (o.nueva) { sp.setAttribute('id', 'PX' + q); parte.setAttribute('id', 'PX' + q); }
+      lista.appendChild(sp); raiz.appendChild(parte); const todas = [], vigente = new Map(), nuevo = (t, ...h) => { const e = base.createElement(t); e.append(...h); return e; };
+      const datos = q => q.flatMap(m => [...m.children].filter(e => e.tagName === 'attributes')), primera = ps.map((_, i) => datos(medidas[i][casas[i].indexOf(q)] || [])[0]).find(Boolean); let div = 1, dura = 4;
+      const anotar = e => { for (const h of e.children) { if (h.tagName === 'divisions') div = +h.textContent || 1; else if (h.tagName === 'time') dura = num(h, 'beats', 4) * 4 / num(h, 'beat-type', 4); if (/^(key|time|clef)$/.test(h.tagName)) vigente.set(que(h), valor(h)); } };
+      ps.forEach((_, i) => { for (let n = 0, j = casas[i].indexOf(q); n < cuantos[i]; n++) {
+        const m = medidas[i][j]?.[n]; let e;
+        if (m) {
+          e = m.ownerDocument === base ? m : base.importNode(m, true);
+          for (const x of [...e.children]) { if (x.tagName === 'note') break; if (x.tagName === 'attributes' && !n && i) for (const h of [...x.children]) if (vigente.get(que(h)) === valor(h)) h.remove(); } // cada página repite clave, armadura y compás; si no cambian, sobran
+          datos([e]).forEach(anotar);
+        } else { // en esta página la parte calla
+          e = base.createElement('measure'); const ti = tiempos[i][n]; let x = null;
+          if (!vigente.size && primera) { x = base.importNode(primera, true); if (ti) { const v = hijo(x, 'time'), z = base.importNode(ti, true); v ? v.replaceWith(z) : x.insertBefore(z, hijo(x, 'staves') || hijo(x, 'clef')); } } else if (ti && vigente.get('time1') !== valor(ti)) x = nuevo('attributes', nuevo('divisions', String(div)), base.importNode(ti, true));
+          if (x) { e.append(x); anotar(x); }
+          const calla = (voz, pent) => { const r = nuevo('rest'); r.setAttribute('measure', 'yes'); return nuevo('note', r, nuevo('duration', String(div * dura)), nuevo('voice', voz), nuevo('staff', pent)); };
+          e.append(calla('1', '1')); if (o.doble) e.append(nuevo('backup', nuevo('duration', String(div * dura))), calla('5', '2'));
+        }
+        e.setAttribute('number', todas.length + 1); todas.push(e);
+      } });
+      parte.replaceChildren(...todas);
+    });
+    const p = new Partitura(new XMLSerializer().serializeToString(base)); p.distintas = distintas; p.nombres = obra.map(o => o.nombre); return p;
   }
 
   // Un renglón por pentagrama: [{ parte, pent, doble, clave }]
@@ -98,7 +138,7 @@ export class Partitura {
             }
           }
         }
-        if (ip === 0 || !comp[im].visto) { c.nominal = nominal; c.pulso = pulso; c.tiempo = tiempo; c.visto = true; } c.fines.push({ parte: ip, max, vacio: !m.querySelector('note'), nominal });
+        if (ip === 0 || !comp[im].visto) { c.nominal = nominal; c.pulso = pulso; c.tiempo = tiempo; c.visto = true; } c.fines.push({ parte: ip, max, vacio: [...m.children].every(e => e.tagName !== 'note' || hijo(e, 'rest')?.getAttribute('measure') === 'yes'), nominal });
       });
       for (let i = p.children.length; i < n; i++) comp[i].fines.push({ parte: ip, max: 0, vacio: true, nominal });
     });
@@ -110,13 +150,17 @@ export class Partitura {
       const [l, v] = [...veces].sort((a, b) => b[1] - a[1])[0] || [0, 0]; if (g.length < 4 || v < g.length * 0.6 || (veces.get(g[0].nominal) || 0) > g.length * 0.2) continue;
       for (const c of comp) if (c.tiempo === k) { c.nominal = l; for (const x of c.fines) x.nominal = l; if (Math.abs(l / c.pulso - Math.round(l / c.pulso)) > 0.01) c.pulso = l % 1 ? 0.5 : 1; }
     }
+    // Un compás partido en dos (3 + 1 tiempos): termina una sección, o una página, y la siguiente entra con anacrusa. No es un error
+    const corta = (c, solas) => { const x = c.fines.filter(x => !x.vacio && (!solas || c.notas.some(y => y.parte === x.parte))).map(x => x.max); return x.length && x.every(v => Math.abs(v - x[0]) < 0.02) && x[0] < c.nominal - 0.02 ? x[0] : 0; };
+    for (let i = 0; i + 1 < n; i++) { const a = corta(comp[i], true), b = corta(comp[i + 1]); if (a && b && b <= comp[i].nominal / 2 + 0.02 && Math.abs(a + b - comp[i].nominal) < 0.02 && !comp[i].partido) { comp[i].partido = a; comp[i + 1].partido = b; comp[i + 1].alzar = true; } }
     const dudosos = [];
     comp.forEach((c, i) => {
+      if (c.partido) { c.largo = c.partido; return; }
       const f = c.fines.filter(x => !x.vacio), max = Math.max(0, ...f.map(x => x.max)), nom = c.nominal, E = 0.02;
       const corto = f.length && f.every(x => x.max < nom - E) && f.every(x => Math.abs(x.max - max) < E);
       const borde = i === 0 || i === n - 1 || c.repFin || c.repIni || comp[i - 1]?.repFin || comp[i + 1]?.finIni;
       const deAcuerdo = f.length > 1 && f.every(x => Math.abs(x.max - max) < E);
-      if (c.suelto && max) { c.largo = max; c.alzar = i === 0 && max < nom - E; return; } // compás partido o de otra medida, dicho por la propia partitura
+      const todo = Math.max(0, ...c.fines.map(x => x.max)); if (c.suelto && todo) { c.largo = todo; c.alzar = i === 0 && todo < nom - E; return; } // compás partido o de otra medida, dicho por la propia partitura
       c.largo = corto && borde || deAcuerdo ? max : nom; c.alzar = corto && borde && (i === 0 || !!comp[i - 1].repFin);
       // Una parte leída con tiempo de más se ajusta al compás: si no, retrasaría a las demás y al metrónomo
       for (const x of f) if (x.max > c.largo + E) for (const y of c.notas) if (y.parte === x.parte) { y.on *= c.largo / x.max; y.dur *= c.largo / x.max; }

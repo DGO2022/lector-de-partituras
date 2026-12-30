@@ -1,7 +1,10 @@
 # Lector de partituras
 
-Página web que lee la foto o el PDF de una partitura y la toca con sus instrumentos. Todo corre en el
-navegador: no hay servidor y la foto no sale del aparato.
+**Ábrelo aquí: https://dgo2022.github.io/lector-de-partituras/**
+
+Página web que lee una partitura y la toca con sus instrumentos. Acepta un PDF o varias imágenes: las
+páginas de una partitura larga se ponen en orden y suenan como una sola obra. Todo corre en el
+navegador: no hay servidor y la partitura no sale del aparato.
 
 ## Probar en tu computadora
 
@@ -42,8 +45,9 @@ corrige tocando la nota. Falta probarla en más celulares, y con PDF de programa
    y `obrero-modelo.js` ejecuta las redes con ONNX Runtime; hay varios en paralelo.
 3. `docs/lector/lector.py` une homr con la página: endereza la foto, completa pentagramas
    cortados, busca los que homr se saltó, corrige tresillos que no lo son, ubica cada nota en la foto y lee los nombres de los instrumentos.
-4. `docs/js/partitura.js` guarda la partitura (MusicXML), arma repeticiones y ligaduras, marca los
-   compases que no cuadran y permite corregir.
+4. `docs/js/partitura.js` guarda la partitura (MusicXML), une las páginas parte por parte (aunque una
+   traiga menos instrumentos), arma repeticiones y ligaduras, marca los compases que no cuadran y
+   permite corregir.
 5. `docs/js/tocador.js` toca con SpessaSynth; hay un archivo de sonido por instrumento en `docs/sonidos`.
    `docs/js/reloj-audio.js` pone al sintetizador en hora con el metrónomo.
 6. `docs/js/pdf.js` abre los PDF con PDF.js y dibuja solo las páginas elegidas.
@@ -53,7 +57,8 @@ corrige tocando la nota. Falta probarla en más celulares, y con PDF de programa
 
 - Modelos: `herramientas/comprimir_modelos.py` y luego `herramientas/empacar_modelos.py`.
 - Sonidos: `herramientas/partir_sonidos.mjs` con `FluidR3Mono_GM.sf3`.
-- Ejemplo: `herramientas/crear_ejemplo.py`.
+- Ejemplo: `herramientas/crear_ejemplo.py`. La partitura de la portada (`docs/ejemplo/portada.svg`) es ese mismo
+  ejemplo, dibujado con Verovio.
 - Leer una foto sin navegador, para medir: `herramientas/leer_nativo.py`.
 
 ## Licencias

@@ -51,7 +51,7 @@ export function reconocer(texto) {
     }
   }
   if (!mejor) return null;
-  const af = afinacion(t, mejor.id), num = (t.match(/\b(\d|i{1,3}|iv)\b/) || [])[1];
+  const af = afinacion(t, mejor.id), num = (t.match(/\b(\d|i{1,3}|iv)(?:(?<=\d)(?:st|nd|rd|th|er|ro|ra|do|da))?\b/) || [])[1];
   return { id: mejor.id, tr: af ?? porId[mejor.id].tr ?? 0, num: num ? ({ i: '1', ii: '2', iii: '3', iv: '4' }[num] || num) : '' };
 }
 
